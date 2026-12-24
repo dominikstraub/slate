@@ -69,11 +69,11 @@ static JSInfoWrapper *_instance = nil;
   return [[JSApplicationWrapper alloc] initWithAccessibilityWrapper:aw screenWrapper:sw];
 }
 
-- (JSWindowWrapper *)wup:(id)point {
+- (JSWindowWrapper *)wup:(JSValue *)point {
   return [self windowUnderPoint:point];
 }
 
-- (JSWindowWrapper *)windowUnderPoint:(id)point {
+- (JSWindowWrapper *)windowUnderPoint:(JSValue *)point {
   id pointDict = [[JSController getInstance] unmarshall:point];
   NSValue *p = [JSWrapperUtils pointFromDict:pointDict aw:aw sw:sw];
   if (p == nil) { return nil; }
@@ -86,11 +86,11 @@ static JSInfoWrapper *_instance = nil;
   return [[JSWindowWrapper alloc] initWithAccessibilityWrapper:_aw screenWrapper:sw];
 }
 
-- (JSScreenWrapper *)sup:(id)point {
+- (JSScreenWrapper *)sup:(JSValue *)point {
   return [self screenUnderPoint:point];
 }
 
-- (JSScreenWrapper *)screenUnderPoint:(id)point {
+- (JSScreenWrapper *)screenUnderPoint:(JSValue *)point {
   id pointDict = [[JSController getInstance] unmarshall:point];
   NSValue *p = [JSWrapperUtils pointFromDict:pointDict aw:aw sw:sw];
   if (p == nil) { return nil; }
@@ -115,11 +115,11 @@ static JSInfoWrapper *_instance = nil;
   return [[JSScreenWrapper alloc] initWithScreenId:[sw getScreenRefIdForRect:wRect] screenWrapper:sw];
 }
 
-- (BOOL)rectoff:(id)rect {
+- (BOOL)rectoff:(JSValue *)rect {
   return [self isRectOffScreen:rect];
 }
 
-- (BOOL)isRectOffScreen:(id)rect {
+- (BOOL)isRectOffScreen:(JSValue *)rect {
   id rectDict = [[JSController getInstance] unmarshall:rect];
   NSValue *r = [JSWrapperUtils rectFromDict:rectDict aw:aw sw:sw];
   if (r == nil) { return NO; }
@@ -127,11 +127,11 @@ static JSInfoWrapper *_instance = nil;
   return [sw isRectOffScreen:[r rectValue]];
 }
 
-- (BOOL)pntoff:(id)point {
+- (BOOL)pntoff:(JSValue *)point {
   return [self isPointOffScreen:point];
 }
 
-- (BOOL)isPointOffScreen:(id)point {
+- (BOOL)isPointOffScreen:(JSValue *)point {
   id pointDict = [[JSController getInstance] unmarshall:point];
   NSValue *p = [JSWrapperUtils pointFromDict:pointDict aw:aw sw:sw];
   if (p == nil) { return NO; }

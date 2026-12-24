@@ -324,7 +324,7 @@ static JSController *_instance = nil;
   return name;
 }
 
-- (void)default:(id)config toAction:(id)_action {
+- (void)default:(JSValue *)config toAction:(JSValue *)_action {
   id screenConfig = [self unmarshall:config];
   if ([screenConfig isKindOfClass:[NSNumber class]] || [screenConfig isKindOfClass:[NSValue class]] || [screenConfig isKindOfClass:[NSString class]]) {
     // count
@@ -373,7 +373,7 @@ static JSController *_instance = nil;
   return nil;
 }
 
-- (BOOL)doOperation:(NSString *)op options:(id)opts {
+- (BOOL)doOperation:(NSString *)op options:(JSValue *)opts {
   @try {
     id options = [self unmarshall:opts];
     if ([options isKindOfClass:[NSDictionary class]]) {

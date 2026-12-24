@@ -40,7 +40,8 @@ var fullscreen = slate.operation("move", {
 });
 // Bind A Crazy Function to 1+ctrl
 slate.bind("1:ctrl", function(win) {
-  // here win is a reference to the currently focused window
+  // here win is a reference to the currently focused window, or null if there is none
+  if (!win) return;
   if (win.title() === "OMG I WANT TO BE FULLSCREEN") {
     win.doOperation(fullscreen);
     return;
@@ -140,7 +141,7 @@ slate.bind(keystroke, action, repeat);
 Bind a [keystroke](keys.md) to an action.
 
 * `keystroke` is the keystroke used to activate this binding. must be a String.
-* `action` is the action to perform when this binding is activated. must be an Operation object or a JavaScript function.
+* `action` is the action to perform when this binding is activated. must be an Operation object or a JavaScript function. The function gets the focused window, or `null` if there is none or Slate isn't allowed to control its app, so check it before using it: `if (win) { ... }`.
 * `repeat` indicates whether to repeat this binding if the `keystroke` is held. if `undefined`, the config option `repeatOnHoldOps` will be used to determine if this operation should be repeated. must be `undefined` or a Boolean.
 
 **Alias:** `S.bind` or `S.bnd`

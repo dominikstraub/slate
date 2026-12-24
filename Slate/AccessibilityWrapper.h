@@ -20,6 +20,12 @@
 
 #import <Foundation/Foundation.h>
 
+// Ordered by how much Slate may control.
+typedef NS_ENUM(NSInteger, AccessibilityAccess) {
+  AccessibilityAccessNone,
+  AccessibilityAccessChosenApps,
+  AccessibilityAccessAllApps,
+};
 
 @interface AccessibilityWrapper : NSObject {
 @private
@@ -34,6 +40,8 @@
 
 - (id)initWithApp:(AXUIElementRef)appRef window:(AXUIElementRef)windowRef;
 
++ (AccessibilityAccess)accessWithPrompt:(BOOL)prompt;
++ (BOOL)isAppRefused:(NSRunningApplication *)app;
 + (NSPoint)getTopLeftForWindow:(AXUIElementRef)window;
 - (NSPoint)getCurrentTopLeft;
 + (NSSize)getSizeForWindow:(AXUIElementRef)window;

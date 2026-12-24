@@ -19,7 +19,7 @@
 //  along with this program.  If not, see http://www.gnu.org/licenses
 
 #import "ExpressionPoint.h"
-
+#import "SlateLogger.h"
 
 @implementation ExpressionPoint
 
@@ -57,10 +57,16 @@
 
 + (float)expToFloat:(NSString *)exp withDict:(NSDictionary *)values {
   if (exp != nil) {
-    // then do the normal predicate stuff
-    NSComparisonPredicate *pred = (NSComparisonPredicate *)[NSPredicate predicateWithFormat:[exp stringByAppendingString:@" == 42"]];
-    NSExpression *lexp = [pred leftExpression];
-    NSNumber *result = [lexp expressionValueWithObject:values context:nil];
+    NSNumber *result = nil;
+    @try {
+      // then do the normal predicate stuff
+      NSComparisonPredicate *pred = (NSComparisonPredicate *)[NSPredicate predicateWithFormat:[exp stringByAppendingString:@" == 42"]];
+      NSExpression *lexp = [pred leftExpression];
+      result = [lexp expressionValueWithObject:values context:nil];
+    } @catch (NSException *ex) {
+      // Foundation's reason doesn't mention the expression, so report that below instead.
+      SlateLogger(@"ERROR: Could not evaluate '%@': %@", exp, [ex reason]);
+    }
     if (result == nil)
       @throw([NSException exceptionWithName:@"Unable to compute result" reason:exp userInfo:nil]);
     return [result floatValue];

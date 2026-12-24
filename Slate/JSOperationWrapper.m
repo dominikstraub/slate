@@ -20,6 +20,7 @@
 
 #import "JSOperationWrapper.h"
 #import "Operation.h"
+#import "JSWrapperUtils.h"
 #import "JSController.h"
 #import "SlateLogger.h"
 #import "SlateConfig.h"
@@ -97,15 +98,25 @@
 }
 
 - (BOOL)run {
-  return [[self op] doOperation];
+  return [self doOperation];
 }
 
 - (BOOL)doOperation {
-  return [[self op] doOperation];
+  @try {
+    return [[self op] doOperation];
+  } @catch (NSException *ex) {
+    [JSWrapperUtils throwJSError:ex];
+    return NO;
+  }
 }
 
 - (BOOL)doOperationWithAccessibilityWrapper:(AccessibilityWrapper *)aw screenWrapper:(ScreenWrapper *)sw {
-  return [[self op] doOperationWithAccessibilityWrapper:aw screenWrapper:sw];
+  @try {
+    return [[self op] doOperationWithAccessibilityWrapper:aw screenWrapper:sw];
+  } @catch (NSException *ex) {
+    [JSWrapperUtils throwJSError:ex];
+    return NO;
+  }
 }
 
 - (JSOperationWrapper *)dup:(JSValue *)opts {
@@ -122,7 +133,12 @@
     return nil;
   }
   NSDictionary *optDict = [[JSController getInstance] unmarshall:opts];
-  return [[JSOperationWrapper alloc] initWithOperation:[[self op] dup:optDict]];
+  @try {
+    return [[JSOperationWrapper alloc] initWithOperation:[[self op] dup:optDict]];
+  } @catch (NSException *ex) {
+    [JSWrapperUtils throwJSError:ex];
+    return nil;
+  }
 }
 
 + (JSOperationWrapper *)operation:(NSString*)name options:(JSValue *)opts {

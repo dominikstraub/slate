@@ -1,10 +1,37 @@
 # Installing Slate #
 
-## Accessibility Permissions ##
+## Permissions ##
 
-On first launch, Slate will ask for Accessibility permissions in System Settings > Privacy & Security > Accessibility. This is required for window management to work.
+Slate needs permission to control the windows of other apps. On first launch it tells you what to do and opens the right pane in System Settings > Privacy & Security. The pane's name depends on the macOS version:
 
-**Note:** If you previously had another version of Slate installed (e.g. the original version, or a different build), you may need to remove the old Slate entry from the Accessibility list before adding the new one.
+| macOS | Pane |
+|---|---|
+| 26 | Accessibility |
+| 27.0 to 27.2 | Device Control and Data Access |
+| 27.3 and later | System & App Protection Override |
+
+On macOS 27.3 and later, macOS doesn't add Slate to the list by itself:
+
+1. Click **+** and choose Slate under **Recently Requested**. If it isn't there, click **Choose App…** and select it in your Applications folder. Sometimes macOS skips the menu and opens the file dialog right away; select Slate there.
+2. Click **Override System Protections**.
+3. Click **OK** on each item, then **Allow System & App Protection Override**.
+
+Slate relaunches as soon as it has access. While Slate controls other apps, macOS shows an indicator in the menu bar and a Live Activity. You can turn off the Live Activity with the info button next to Slate in the list.
+
+### Allowing only some apps ###
+
+You can click **Choose Apps** in step 2 instead, to let Slate control only some apps. Slate then works with these limits:
+
+- Window hotkeys only work in the apps you chose. In any other app they beep.
+- Hints, layouts and snapshots skip the windows of all other apps.
+- Bindings to cmd-tab and cmd-shift-tab don't work.
+- New entries start as **Ask First**, which only gives Slate access until the next day. Set them to **Always**.
+
+To switch to full access later, remove Slate from the list and add it again with **Override System Protections**.
+
+### Replacing another version ###
+
+If you previously had another version of Slate installed (e.g. the original version, or a different build), you may need to remove the old Slate entry from the list before adding the new one.
 
 ## Homebrew ##
 
@@ -27,7 +54,7 @@ Download the latest DMG from the [Releases](https://github.com/dominikstraub/sla
 
 ## Build from Source ##
 
-1. Install Xcode.
+1. Install Xcode 27.3 or later.
 2. In the terminal, run: `git clone https://github.com/dominikstraub/slate.git ~/Developer/Slate`.
 3. Open `~/Developer/Slate/Slate.xcodeproj` with Xcode.
 4. Go to **Product** → **Archive** and wait a minute.

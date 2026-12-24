@@ -19,13 +19,28 @@
 //  along with this program.  If not, see http://www.gnu.org/licenses
 
 #import "JSWrapperUtils.h"
+#import <JavaScriptCore/JavaScriptCore.h>
+#import "Constants.h"
 #import "ExpressionPoint.h"
 #import "AccessibilityWrapper.h"
 #import "ScreenWrapper.h"
 
 @implementation JSWrapperUtils
 
-+ (NSDictionary *)screenAndWindowValues:(NSString *)screen aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw {
+// An Objective-C exception that reaches JavaScriptCore terminates Slate, so methods called
+// from JS have to hand it over as a JS error instead.
++ (void)throwJSError:(NSException *)ex {
+  JSContext *context = [JSContext currentContext];
+  if (context == nil) @throw ex;  // not called from JS
+  NSString *message = [NSString stringWithFormat:@"%@: %@", [ex name], [ex reason]];
+  [context setException:[JSValue valueWithNewErrorFromMessage:message inContext:context]];
+}
+
++ (NSDictionary *)screenAndWindowValues:(id)screen aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw {
+  if ([screen isKindOfClass:[NSNumber class]]) screen = [screen stringValue];
+  if (screen != nil && ![screen isKindOfClass:[NSString class]]) {
+    @throw([NSException exceptionWithName:@"Invalid screen" reason:[NSString stringWithFormat:@"Invalid screen '%@'", screen] userInfo:nil]);
+  }
   NSInteger screenId = 0;
   NSPoint wTL = [aw getCurrentTopLeft];
   NSSize wSize = [aw getCurrentSize];
@@ -34,71 +49,94 @@
     screenId = [sw getScreenId:screen windowRect:wRect];
   } else {
     screenId = [sw getScreenIdForRect:wRect];
+    if (![sw screenExists:screenId]) screenId = ID_MAIN_SCREEN;  // e.g. no focused window
   }
   return [sw getScreenAndWindowValues:screenId window:wRect newSize:wRect.size];
 }
 
 + (NSValue *)pointFromDict:(id)dict aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw {
-  if (![dict isKindOfClass:[NSDictionary class]]) { return nil; }
-  if ([dict objectForKey:@"x"] == nil) { return nil; }
-  if ([dict objectForKey:@"y"] == nil) { return nil; }
-
-  NSDictionary *values = nil;
-  float x = 0;
-  if ([[dict objectForKey:@"x"] isKindOfClass:[NSString class]]) {
-    values = [JSWrapperUtils screenAndWindowValues:[dict objectForKey:@"screen"] aw:aw sw:sw];
-    x = [ExpressionPoint expToFloat:[dict objectForKey:@"x"] withDict:values];
-  } else if ([[dict objectForKey:@"x"] isKindOfClass:[NSNumber class]] ||
-             [[dict objectForKey:@"x"] isKindOfClass:[NSValue class]]) {
-    x = [[dict objectForKey:@"x"] floatValue];
-  } else {
-    return nil;
-  }
-  float y = 0;
-  if ([[dict objectForKey:@"y"] isKindOfClass:[NSString class]]) {
-    if (values == nil) {
-      values = [JSWrapperUtils screenAndWindowValues:[dict objectForKey:@"screen"] aw:aw sw:sw];
+  @try {
+    if (![dict isKindOfClass:[NSDictionary class]]) {
+      return nil;
     }
-    y = [ExpressionPoint expToFloat:[dict objectForKey:@"y"] withDict:values];
-  } else if ([[dict objectForKey:@"y"] isKindOfClass:[NSNumber class]] ||
-             [[dict objectForKey:@"y"] isKindOfClass:[NSValue class]]) {
-    y = [[dict objectForKey:@"y"] floatValue];
-  } else {
+    if ([dict objectForKey:@"x"] == nil) {
+      return nil;
+    }
+    if ([dict objectForKey:@"y"] == nil) {
+      return nil;
+    }
+
+    NSDictionary *values = nil;
+    float x = 0;
+    if ([[dict objectForKey:@"x"] isKindOfClass:[NSString class]]) {
+      values = [JSWrapperUtils screenAndWindowValues:[dict objectForKey:@"screen"] aw:aw sw:sw];
+      x = [ExpressionPoint expToFloat:[dict objectForKey:@"x"] withDict:values];
+    } else if ([[dict objectForKey:@"x"] isKindOfClass:[NSNumber class]] ||
+               [[dict objectForKey:@"x"] isKindOfClass:[NSValue class]]) {
+      x = [[dict objectForKey:@"x"] floatValue];
+    } else {
+      return nil;
+    }
+    float y = 0;
+    if ([[dict objectForKey:@"y"] isKindOfClass:[NSString class]]) {
+      if (values == nil) {
+        values = [JSWrapperUtils screenAndWindowValues:[dict objectForKey:@"screen"] aw:aw sw:sw];
+      }
+      y = [ExpressionPoint expToFloat:[dict objectForKey:@"y"] withDict:values];
+    } else if ([[dict objectForKey:@"y"] isKindOfClass:[NSNumber class]] ||
+               [[dict objectForKey:@"y"] isKindOfClass:[NSValue class]]) {
+      y = [[dict objectForKey:@"y"] floatValue];
+    } else {
+      return nil;
+    }
+    return [NSValue valueWithPoint:NSMakePoint(x, y)];
+  } @catch (NSException *ex) {
+    [JSWrapperUtils throwJSError:ex];
     return nil;
   }
-  return [NSValue valueWithPoint:NSMakePoint(x, y)];
 }
 
 + (NSValue *)sizeFromDict:(id)dict aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw {
-  if (![dict isKindOfClass:[NSDictionary class]]) { return nil; }
-  if ([dict objectForKey:@"width"] == nil) { return nil; }
-  if ([dict objectForKey:@"height"] == nil) { return nil; }
-
-  NSDictionary *values = nil;
-  float width = 0;
-  if ([[dict objectForKey:@"width"] isKindOfClass:[NSString class]]) {
-    values = [JSWrapperUtils screenAndWindowValues:[dict objectForKey:@"screen"] aw:aw sw:sw];
-    width = [ExpressionPoint expToFloat:[dict objectForKey:@"width"] withDict:values];
-  } else if ([[dict objectForKey:@"width"] isKindOfClass:[NSNumber class]] ||
-             [[dict objectForKey:@"width"] isKindOfClass:[NSValue class]]) {
-    width = [[dict objectForKey:@"width"] floatValue];
-  } else {
-    return nil;
-  }
-  float height = 0;
-  if ([[dict objectForKey:@"height"] isKindOfClass:[NSString class]]) {
-    if (values == nil) {
-      values = [JSWrapperUtils screenAndWindowValues:[dict objectForKey:@"screen"] aw:aw sw:sw];
+  @try {
+    if (![dict isKindOfClass:[NSDictionary class]]) {
+      return nil;
     }
-    height = [ExpressionPoint expToFloat:[dict objectForKey:@"height"] withDict:values];
-  } else if ([[dict objectForKey:@"height"] isKindOfClass:[NSNumber class]] ||
-             [[dict objectForKey:@"height"] isKindOfClass:[NSValue class]]) {
-    height = [[dict objectForKey:@"height"] floatValue];
-  } else {
+    if ([dict objectForKey:@"width"] == nil) {
+      return nil;
+    }
+    if ([dict objectForKey:@"height"] == nil) {
+      return nil;
+    }
+
+    NSDictionary *values = nil;
+    float width = 0;
+    if ([[dict objectForKey:@"width"] isKindOfClass:[NSString class]]) {
+      values = [JSWrapperUtils screenAndWindowValues:[dict objectForKey:@"screen"] aw:aw sw:sw];
+      width = [ExpressionPoint expToFloat:[dict objectForKey:@"width"] withDict:values];
+    } else if ([[dict objectForKey:@"width"] isKindOfClass:[NSNumber class]] ||
+               [[dict objectForKey:@"width"] isKindOfClass:[NSValue class]]) {
+      width = [[dict objectForKey:@"width"] floatValue];
+    } else {
+      return nil;
+    }
+    float height = 0;
+    if ([[dict objectForKey:@"height"] isKindOfClass:[NSString class]]) {
+      if (values == nil) {
+        values = [JSWrapperUtils screenAndWindowValues:[dict objectForKey:@"screen"] aw:aw sw:sw];
+      }
+      height = [ExpressionPoint expToFloat:[dict objectForKey:@"height"] withDict:values];
+    } else if ([[dict objectForKey:@"height"] isKindOfClass:[NSNumber class]] ||
+               [[dict objectForKey:@"height"] isKindOfClass:[NSValue class]]) {
+      height = [[dict objectForKey:@"height"] floatValue];
+    } else {
+      return nil;
+    }
+
+    return [NSValue valueWithSize:NSMakeSize(width, height)];
+  } @catch (NSException *ex) {
+    [JSWrapperUtils throwJSError:ex];
     return nil;
   }
-
-  return [NSValue valueWithSize:NSMakeSize(width, height)];
 }
 
 + (NSValue *)rectFromDict:(id)dict aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw {

@@ -34,6 +34,9 @@
 #import "Constants.h"
 #import "JSController.h"
 #import "Binding.h"
+#import "SlateAppDelegate.h"
+#import "SlateConfig.h"
+#import "HintOperation.h"
 
 @interface TestRegressions : XCTestCase
 @end
@@ -151,6 +154,116 @@
   } context:@"binding"];
   XCTAssertTrue([[inner reason] containsString:@"innerB"], @"inner captures its own error");
   XCTAssertTrue([[outer reason] containsString:@"outerA"], @"outer error survives the nested capture");
+}
+
+// A limited grant passes AXIsProcessTrusted, so it needs its own warning, and only that one can be silenced.
+- (void)testAccessibilityAccessAlerts {
+  XCTAssertNil([SlateAppDelegate alertForAccessibilityAccess:AccessibilityAccessAllApps], @"full access must not warn");
+  NSAlert *none = [SlateAppDelegate alertForAccessibilityAccess:AccessibilityAccessNone];
+  NSAlert *chosen = [SlateAppDelegate alertForAccessibilityAccess:AccessibilityAccessChosenApps];
+  NSArray *titles = @[ @"Open System Settings", @"Continue", @"Quit" ];
+  XCTAssertEqualObjects([[none buttons] valueForKey:@"title"], titles, @"button order drives the response handling");
+  XCTAssertEqualObjects([[chosen buttons] valueForKey:@"title"], titles, @"button order drives the response handling");
+  XCTAssertNotEqualObjects([none messageText], [chosen messageText]);
+  XCTAssertNotEqualObjects([none informativeText], [chosen informativeText]);
+  XCTAssertFalse([none showsSuppressionButton], @"missing access must always warn");
+  XCTAssertTrue([chosen showsSuppressionButton], @"a limited grant can be deliberate");
+}
+
+- (void)testAccessibilityPaneName {
+  NSString * (^name)(NSInteger, NSInteger) = ^(NSInteger major, NSInteger minor) {
+    return [SlateAppDelegate accessibilityPaneNameForVersion:(NSOperatingSystemVersion){major, minor, 0}];
+  };
+  XCTAssertEqualObjects(name(26, 5), @"Accessibility");
+  XCTAssertEqualObjects(name(27, 0), @"Device Control and Data Access");
+  XCTAssertEqualObjects(name(27, 2), @"Device Control and Data Access");
+  XCTAssertEqualObjects(name(27, 3), @"System & App Protection Override");
+  XCTAssertEqualObjects(name(28, 0), @"System & App Protection Override");
+}
+
+// While currentHintOperation is set, every hotkey goes to the hint operation. No characters means no hints.
+- (void)testHintWithNothingToShowReleasesHotkeys {
+  HintOperation *op = [[HintOperation alloc] initWithCharacters:@""];
+  XCTAssertFalse([op doOperation]);
+  XCTAssertNil([(SlateAppDelegate *)[NSApp delegate] currentHintOperation]);
+}
+
+// JavaScriptCore turns an object or array into an NSDictionary or NSArray when the exported
+// parameter is declared `id`, and unmarshall: only understands JSValue.
+- (void)testJSObjectArguments {
+  JSController *jsc = [JSController getInstance];
+  XCTAssertTrue([[jsc evaluateRaw:@"slate.isPointOffScreen({x: -100000, y: -100000})"] toBool]);
+  XCTAssertTrue([[jsc evaluateRaw:@"slate.isRectOffScreen({x: -100000, y: -100000, width: 1, height: 1})"] toBool]);
+  XCTAssertTrue([[jsc evaluateRaw:@"slate.screenUnderPoint({x: 'screenOriginX+10', y: 'screenOriginY+10'})"] isObject]);
+  XCTAssertTrue([[jsc evaluateRaw:@"slate.doOperation('shell', {command: '/usr/bin/true'})"] toBool]);
+}
+
+// An Objective-C exception must not reach JavaScriptCore, because it would terminate the app.
+- (void)testInvalidExpressionBecomesJSError {
+  JSController *jsc = [JSController getInstance];
+  NSException *error = [jsc
+      captureJSErrorAround:^{
+        [jsc evaluateRaw:@"slate.isPointOffScreen({x: 'nonsense+1', y: 0})"];
+      }
+                   context:@"binding"];
+  XCTAssertTrue([[error reason] containsString:@"nonsense"], @"got: %@", [error reason]);
+}
+
+- (void)testOperationErrorsBecomeJSErrors {
+  JSController *jsc = [JSController getInstance];
+  NSException *run = [jsc
+      captureJSErrorAround:^{
+        [jsc evaluateRaw:@"slate.operation('layout', {name: 'noSuchLayout'}).run()"];
+      }
+                   context:@"binding"];
+  XCTAssertTrue([[run reason] containsString:@"noSuchLayout"], @"got: %@", [run reason]);
+}
+
+- (void)testInvalidDupBecomesJSError {
+  JSController *jsc = [JSController getInstance];
+  NSException *dup = [jsc
+      captureJSErrorAround:^{
+        [jsc evaluateRaw:@"slate.operation('layout', {name: 'a'}).dup({name: 5})"];
+      }
+                   context:@"binding"];
+  XCTAssertTrue([[dup reason] containsString:@"Invalid name"], @"got: %@", [dup reason]);
+}
+
+- (void)testScreenOptionInExpressions {
+  JSController *jsc = [JSController getInstance];
+  XCTAssertTrue([[jsc evaluateRaw:@"slate.screenUnderPoint({x: 'screenOriginX+10', y: 'screenOriginY+10', screen: 0})"] isObject], @"a number is a valid screen reference");
+  NSException *invalid = [jsc
+      captureJSErrorAround:^{
+        [jsc evaluateRaw:@"slate.screenUnderPoint({x: 'screenOriginX', y: 0, screen: {}})"];
+      }
+                   context:@"binding"];
+  XCTAssertTrue([[invalid reason] containsString:@"Invalid screen"], @"got: %@", [invalid reason]);
+}
+
+// Decides whether a hotkey in a refused app beeps or shows the alert, based on JavaScriptCore's wording.
+- (void)testMissingWindowError {
+  JSController *jsc = [JSController getInstance];
+  NSException *missing = [jsc
+      captureJSErrorAround:^{
+        [jsc evaluateRaw:@"(function(win) { win.title(); })(null)"];
+      }
+                   context:@"binding"];
+  XCTAssertTrue([Binding isMissingWindowError:missing], @"got: %@", [missing reason]);
+  NSException *typo = [jsc
+      captureJSErrorAround:^{
+        [jsc evaluateRaw:@"(function(win) { noSuchFunction(win); })(null)"];
+      }
+                   context:@"binding"];
+  XCTAssertNotNil(typo);
+  XCTAssertFalse([Binding isMissingWindowError:typo], @"got: %@", [typo reason]);
+}
+
+- (void)testJSDefaultForResolutions {
+  NSMutableArray *defaultLayouts = [[SlateConfig getInstance] defaultLayouts];
+  NSUInteger count = [defaultLayouts count];
+  [[JSController getInstance] evaluateRaw:@"slate.default(['1x1'], slate.operationFromString('relaunch'))"];
+  XCTAssertEqual([defaultLayouts count], count + 1, @"an array of resolutions must register a default");
+  if ([defaultLayouts count] > count) [defaultLayouts removeLastObject];
 }
 
 @end

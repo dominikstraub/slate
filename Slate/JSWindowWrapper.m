@@ -118,14 +118,14 @@
   return [AccessibilityWrapper isMainWindow:[aw window]];
 }
 
-- (BOOL)move:(id)point {
+- (BOOL)move:(JSValue *)point {
   id pointDict = [[JSController getInstance] unmarshall:point];
   NSValue *p = [JSWrapperUtils pointFromDict:pointDict aw:aw sw:sw];
   if (p == nil) { return NO; }
   return [aw moveWindow:[p pointValue]];
 }
 
-- (BOOL)resize:(id)size {
+- (BOOL)resize:(JSValue *)size {
   id sizeDict = [[JSController getInstance] unmarshall:size];
   NSValue *s = [JSWrapperUtils sizeFromDict:sizeDict aw:aw sw:sw];
   if (s == nil) { return NO; }
@@ -143,15 +143,21 @@
   return [[JSApplicationWrapper alloc] initWithAccessibilityWrapper:aw screenWrapper:sw];
 }
 
-- (BOOL)doop:(id)op options:(id)opts { return [self doOperation:op options:opts]; }
+- (BOOL)doop:(id)op options:(JSValue *)opts {
+  return [self doOperation:op options:opts];
+}
 
-- (BOOL)doOperation:(id)op options:(id)opts {
+- (BOOL)doOperation:(id)op options:(JSValue *)opts {
   if ([op isKindOfClass:[JSOperationWrapper class]]) {
     return [op doOperationWithAccessibilityWrapper:aw screenWrapper:sw];
   } else if ([op isKindOfClass:[NSString class]]) {
     id options = [[JSController getInstance] unmarshall:opts];
     if ([options isKindOfClass:[NSDictionary class]]) {
-      return [Operation doOperation:op options:options aw:[self aw] sw:[self sw]];
+      @try {
+        return [Operation doOperation:op options:options aw:[self aw] sw:[self sw]];
+      } @catch (NSException *ex) {
+        [JSWrapperUtils throwJSError:ex];
+      }
     }
   }
   return NO;

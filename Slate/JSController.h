@@ -27,12 +27,12 @@ JSExportAs(bindFunction, - (void)bindFunction:(NSString *)hotkey callback:(JSVal
 JSExportAs(bindNative, - (void)bindNative:(NSString *)hotkey callback:(JSValue *)opWrapper repeat:(id)_repeat);
 JSExportAs(configFunction, - (void)configFunction:(NSString *)key callback:(JSValue *)callback);
 JSExportAs(configNative, - (void)configNative:(NSString *)key callback:(id)callback);
-JSExportAs(doOperation, - (BOOL)doOperation:(NSString *)op options:(id)opts);
+JSExportAs(doOperation, -(BOOL)doOperation : (NSString *)op options : (JSValue *)opts);
 JSExportAs(operation, - (JSValue *)operation:(NSString *)name options:(JSValue *)opts);
 - (JSValue *)operationFromString:(NSString *)opString;
 - (BOOL)source:(NSString *)path;
 JSExportAs(layout, - (NSString *)layout:(NSString *)name hash:(JSValue *)hash);
-JSExportAs(default, - (void)default:(id)config toAction:(id)_action);
+JSExportAs(default, -(void)default : (JSValue *)config toAction : (JSValue *)_action);
 JSExportAs(shell, - (NSString *)shell:(NSString *)commandAndArgs wait:(NSNumber *)wait path:(id)path);
 JSExportAs(on, - (void)on:(NSString *)what do:(JSValue *)callback);
 @end

@@ -42,11 +42,11 @@
 - (BOOL)resizable;
 - (BOOL)isMain;
 - (BOOL)main;
-- (BOOL)move:(id)point;
-- (BOOL)resize:(id)size;
+- (BOOL)move:(JSValue *)point;
+- (BOOL)resize:(JSValue *)size;
 - (JSScreenWrapper *)screen;
-JSExportAs(doOperation, - (BOOL)doOperation:(id)op options:(id)opts);
-JSExportAs(doop, - (BOOL)doop:(id)op options:(id)opts);
+JSExportAs(doOperation, -(BOOL)doOperation : (id)op options : (JSValue *)opts);
+JSExportAs(doop, -(BOOL)doop : (id)op options : (JSValue *)opts);
 - (JSApplicationWrapper *)app;
 @end
 

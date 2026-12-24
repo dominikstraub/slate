@@ -29,9 +29,17 @@ brew upgrade --cask dominikstraub/tap/slate
 
 Alternatively, download the latest DMG from the [Releases](../../releases) page, open it, and drag Slate to your Applications folder.
 
-On first launch, Slate will ask for Accessibility permissions in System Settings > Privacy & Security > Accessibility. This is required for window management to work.
+Slate needs permission to control the windows of other apps. On first launch it tells you what to do and opens the right pane in System Settings > Privacy & Security:
 
-**Note:** If you previously had another version of Slate installed (e.g. the original version, or a different build), you may need to remove the old Slate entry from the Accessibility list before adding the new one. macOS treats each separately signed build as a distinct app, and may ignore newer versions while an old entry is still present.
+| macOS | Pane |
+|---|---|
+| 26 | Accessibility |
+| 27.0 to 27.2 | Device Control and Data Access |
+| 27.3 and later | System & App Protection Override |
+
+On macOS 27.3 and later, click **+**, choose Slate, click **Override System Protections** and confirm each item. **Choose Apps** also works, but [with limits](doc/installation.md#allowing-only-some-apps).
+
+**Note:** If you previously had another version of Slate installed (e.g. the original version, or a different build), you may need to remove the old Slate entry from that list before adding the new one. macOS treats each separately signed build as a distinct app, and may ignore newer versions while an old entry is still present.
 
 ## Changes from Original
 
@@ -42,7 +50,7 @@ On first launch, Slate will ask for Accessibility permissions in System Settings
 * **All deprecated APIs replaced** — modern AppKit constants, `NSRunningApplication` for process management, `SMAppService` for login items, `AXIsProcessTrustedWithOptions` for accessibility checks
 * **Removed private API usage** — no longer uses `CGSMainConnectionID`/`CGSEventIsAppUnresponsive`
 * **Hardened runtime enabled** with proper entitlements for code signing and notarization
-* All 33 unit tests passing
+* All 43 unit tests passing
 
 ## Summary of Features
 
@@ -58,7 +66,7 @@ On first launch, Slate will ask for Accessibility permissions in System Settings
 
 ## Building
 
-Open `Slate.xcodeproj` in Xcode and build (Product > Build or Cmd+B).
+Open `Slate.xcodeproj` in Xcode 27.3 or later and build (Product > Build or Cmd+B).
 
 From the command line:
 ```bash

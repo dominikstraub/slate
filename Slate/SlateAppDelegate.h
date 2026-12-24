@@ -18,6 +18,7 @@
 //  You should have received a copy of the GNU General Public License
 //  along with this program.  If not, see http://www.gnu.org/licenses
 
+#import "AccessibilityWrapper.h"
 #import "CarbonCompat.h"
 #import <Cocoa/Cocoa.h>
 
@@ -71,6 +72,8 @@
 @property NSMutableArray *currentModalHotKeyRefs;
 @property (assign) BOOL hasUndoOperation;
 
++ (NSString *)accessibilityPaneNameForVersion:(NSOperatingSystemVersion)version;
++ (NSAlert *)alertForAccessibilityAccess:(AccessibilityAccess)access;
 
 - (IBAction)updateLaunchState;
 - (IBAction)relaunch;

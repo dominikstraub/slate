@@ -25,13 +25,37 @@
 static AXUIElementRef systemWideElement = NULL;
 static NSDictionary *unselectableApps = nil;
 
-
+static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
+  NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionTargetBundleIdentifier : (__bridge NSString *)target};
+  return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+}
 
 @implementation AccessibilityWrapper
 
 @synthesize app;
 @synthesize window;
 @synthesize inited;
+
+// Don't cache the result: the user can change it in System Settings at any time.
++ (AccessibilityAccess)accessWithPrompt:(BOOL)prompt {
+  NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt : @(prompt)};
+  if (!AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options)) return AccessibilityAccessNone;
+  // The plain check already passes when a single app is allowed.
+  if (@available(macOS 27.3, *)) {
+    if (!isTrustedForTarget(kAXTrustedCheckTargetAllApplications)) return AccessibilityAccessChosenApps;
+  }
+  return AccessibilityAccessAllApps;
+}
+
+// YES if the user limited Slate to chosen apps and this isn't one of them.
++ (BOOL)isAppRefused:(NSRunningApplication *)app {
+  if (app == nil || [AccessibilityWrapper accessWithPrompt:NO] != AccessibilityAccessChosenApps) return NO;
+  if (@available(macOS 27.3, *)) {
+    NSString *bundleId = [app bundleIdentifier];
+    return bundleId == nil || !isTrustedForTarget((__bridge CFStringRef)bundleId);
+  }
+  return NO;
+}
 
 // This wrapper OWNS its app/window AXUIElementRefs. -init keeps the +1 from the
 // Copy/Create calls below; -initWithApp:window: CFRetains the (usually borrowed)
@@ -45,21 +69,23 @@ static NSDictionary *unselectableApps = nil;
 
     // Get App that has focus
     CFTypeRef _app = NULL;
-    if (AXUIElementCopyAttributeValue(systemWideElement, (CFStringRef)kAXFocusedApplicationAttribute, (CFTypeRef *)&_app) == kAXErrorSuccess && _app != NULL) {
+    AXError appErr = AXUIElementCopyAttributeValue(systemWideElement, (CFStringRef)kAXFocusedApplicationAttribute, (CFTypeRef *)&_app);
+    if (appErr == kAXErrorSuccess && _app != NULL) {
       [self setApp:(AXUIElementRef)_app]; // keep the Copy +1; released in dealloc
 
       // Get Window that has focus
       CFTypeRef _window = NULL;
-      if (AXUIElementCopyAttributeValue(app, (CFStringRef)NSAccessibilityFocusedWindowAttribute, (CFTypeRef *)&_window) == kAXErrorSuccess) {
+      AXError windowErr = AXUIElementCopyAttributeValue(app, (CFStringRef)NSAccessibilityFocusedWindowAttribute, (CFTypeRef *)&_window);
+      if (windowErr == kAXErrorSuccess) {
         [self setWindow:(AXUIElementRef)_window];
         [self setInited:YES];
       } else {
         [self setInited:NO];
-        SlateLogger(@"ERROR: Could not fetch focused window");
+        SlateLogger(@"ERROR: Could not fetch focused window (AXError %d)", windowErr);
       }
     } else {
       [self setInited:NO];
-      SlateLogger(@"ERROR: Could not fetch focused application");
+      SlateLogger(@"ERROR: Could not fetch focused application (AXError %d)", appErr);
     }
   }
 
@@ -178,12 +204,12 @@ static NSDictionary *unselectableApps = nil;
 + (BOOL)focusApp:(NSRunningApplication *)app {
   SlateLogger(@"Focusing app: '%@'", [app localizedName]);
   AXUIElementRef appRef = AXUIElementCreateApplication([app processIdentifier]);
-  if (AXUIElementSetAttributeValue(appRef, (CFStringRef)NSAccessibilityFrontmostAttribute, kCFBooleanTrue) != kAXErrorSuccess) {
-    SlateLogger(@"ERROR: Could not change focus to app");
-    if (appRef != NULL) CFRelease(appRef);
-    return NO;
-  }
+  AXError err = AXUIElementSetAttributeValue(appRef, (CFStringRef)NSAccessibilityFrontmostAttribute, kCFBooleanTrue);
   if (appRef != NULL) CFRelease(appRef);
+  if (err != kAXErrorSuccess) {
+    SlateLogger(@"ERROR: Could not change focus to app (AXError %d), activating it instead", err);
+    return [app activateWithOptions:0];
+  }
   return YES;
 }
 

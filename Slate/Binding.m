@@ -28,6 +28,7 @@
 #import "SlateAppDelegate.h"
 #import "SnapshotOperation.h"
 #import "JSController.h"
+#import "RunningApplications.h"
 
 @implementation Binding
 
@@ -189,6 +190,20 @@ static NSDictionary *dictionary = nil;
   repeat = theRepeat;
 }
 
+// With access to chosen apps only, an operation on any other app's window can only fail.
+- (BOOL)beepIfFrontmostAppIsRefused {
+  NSRunningApplication *app = [RunningApplications focusedApp];
+  if (![AccessibilityWrapper isAppRefused:app]) return NO;
+  NSLog(@"Slate isn't allowed to control '%@'", [app localizedName]);
+  NSBeep();
+  return YES;
+}
+
+// YES if a JS callback failed on the `null` it gets when there is no window.
++ (BOOL)isMissingWindowError:(NSException *)ex {
+  return [[ex reason] containsString:@"null is not an object"];
+}
+
 - (BOOL)doOperation {
   if ([(SlateAppDelegate *)[NSApp delegate] hasUndoOperation] && [op shouldTakeUndoSnapshot]) {
     [[(SlateAppDelegate *)[NSApp delegate] undoSnapshotOperation] doOperation];
@@ -200,9 +215,11 @@ static NSDictionary *dictionary = nil;
     __block BOOL result = NO;
     NSException *jsError = [[JSController getInstance] captureJSErrorAround:^{ result = [theOp doOperation]; } context:@"binding"];
     if (jsError != nil) @throw jsError;
+    if (!result) [self beepIfFrontmostAppIsRefused];
     return result;
   } @catch (NSException *ex) {
     SlateLogger(@"   ERROR %@",[ex name]);
+    if ([Binding isMissingWindowError:ex] && [self beepIfFrontmostAppIsRefused]) return NO;
     NSAlert *alert = [SlateConfig warningAlertWithKeyEquivalents: [NSArray arrayWithObjects:@"Quit", @"Skip", nil]];
     [alert setMessageText:[ex name]];
     [alert setInformativeText:[ex reason]];

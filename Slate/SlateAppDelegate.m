@@ -51,6 +51,7 @@ static EventHandlerRef modifiersEvent;
 // app lifetime; intentionally never released.
 static CFMachPortRef keyDownEventTap = NULL;
 static CFMachPortRef keyUpEventTap = NULL;
+static NSString *const SUPPRESS_LIMITED_ACCESS_ALERT = @"suppressLimitedAccessAlert";
 
 - (IBAction)updateLaunchState {
   if ([launchOnLoginItem state] == NSControlStateValueOn) {
@@ -488,6 +489,84 @@ OSStatus OnModifiersChangedEvent(EventHandlerCallRef nextHandler, EventRef theEv
   else [launchOnLoginItem setState:NSControlStateValueOff];
 }
 
++ (NSString *)accessibilityPaneNameForVersion:(NSOperatingSystemVersion)version {
+  if (version.majorVersion < 27) return @"Accessibility";
+  if (version.majorVersion == 27 && version.minorVersion < 3) return @"Device Control and Data Access";
+  return @"System & App Protection Override";
+}
+
++ (NSAlert *)alertForAccessibilityAccess:(AccessibilityAccess)access {
+  if (access == AccessibilityAccessAllApps) return nil;
+  NSString *paneName = [SlateAppDelegate accessibilityPaneNameForVersion:[[NSProcessInfo processInfo] operatingSystemVersion]];
+  NSString *pane = [NSString stringWithFormat:@"System Settings > Privacy & Security > %@", paneName];
+  NSAlert *alert = [SlateConfig warningAlertWithKeyEquivalents:@[ @"Open System Settings", @"Continue", @"Quit" ]];
+  if (access == AccessibilityAccessChosenApps) {
+    [alert setMessageText:@"Slate can only control the apps you chose."];
+    [alert setInformativeText:[NSString stringWithFormat:@"Window hotkeys don't work in other apps, and CMD+Tab bindings don't work at all. Set the chosen apps to “Always” in %@.\n\nTo let Slate control all apps, remove it from that list and add it again with “Override System Protections”.", pane]];
+    [alert setShowsSuppressionButton:YES];
+    [[alert suppressionButton] setTitle:@"Don't show again"];
+    return alert;
+  }
+  [alert setAlertStyle:NSAlertStyleCritical];
+  [alert setMessageText:@"Slate needs your permission to manage windows."];
+  NSString *steps = [NSString stringWithFormat:@"Allow Slate in %@.", pane];
+  if (@available(macOS 27.3, *)) {
+    steps = [NSString stringWithFormat:@"In %@:\n\n1. Click + and choose Slate under “Recently Requested”. If it isn't listed, or a file dialog opens instead, select Slate in your Applications folder.\n2. Click “Override System Protections”.\n3. Click OK on each item, then “Allow System & App Protection Override”.", pane];
+  }
+  [alert setInformativeText:[steps stringByAppendingString:@"\n\nSlate relaunches as soon as it has access."]];
+  return alert;
+}
+
+// Returns NO if startup must not go on, because Slate is quitting or relaunching.
+- (BOOL)checkAccessibilityAccess {
+  AccessibilityAccess access = [AccessibilityWrapper accessWithPrompt:YES];
+  SlateLogger(@"Accessibility access: %ld", (long)access);
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  if (access == AccessibilityAccessChosenApps && [defaults boolForKey:SUPPRESS_LIMITED_ACCESS_ALERT]) return YES;
+  NSAlert *alert = [SlateAppDelegate alertForAccessibilityAccess:access];
+  if (alert == nil) return YES;
+
+  __block BOOL alertIsOpen = YES;
+  NSTimer *accessTimer = [NSTimer timerWithTimeInterval:1
+                                                repeats:YES
+                                                  block:^(NSTimer *timer) {
+                                                    if ([AccessibilityWrapper accessWithPrompt:NO] <= access) return;
+                                                    if (alertIsOpen) {
+                                                      [NSApp abortModal];
+                                                    } else if ([NSApp modalWindow] == nil) {
+                                                      [timer invalidate];
+                                                      [self relaunch];
+                                                    }
+                                                  }];
+  [[NSRunLoop currentRunLoop] addTimer:accessTimer forMode:NSRunLoopCommonModes];  // includes the alert's modal mode
+
+  NSModalResponse response;
+  do {
+    // At login another app is usually active and -activate may be ignored, so raise the window too.
+    [NSApp activate];
+    [[alert window] setLevel:NSModalPanelWindowLevel];
+    response = [alert runModal];
+    if (response == NSAlertFirstButtonReturn) {
+      [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
+    }
+  } while (response == NSAlertFirstButtonReturn);  // the alert has the steps to follow in System Settings, so keep it open
+  alertIsOpen = NO;
+
+  if ([alert showsSuppressionButton]) {
+    [defaults setBool:([[alert suppressionButton] state] == NSControlStateValueOn) forKey:SUPPRESS_LIMITED_ACCESS_ALERT];
+  }
+  if (response == NSAlertSecondButtonReturn) return YES;  // the timer stays, to relaunch if access arrives later
+  [accessTimer invalidate];
+  if (response == NSAlertThirdButtonReturn) {
+    SlateLogger(@"User selected quit");
+    [NSApp terminate:nil];
+  } else {
+    SlateLogger(@"Accessibility access was extended, relaunching");
+    [self relaunch];
+  }
+  return NO;
+}
+
 - (void)awakeFromNib {
   cmdTabBinding = -1;
   cmdShiftTabBinding = -1;
@@ -541,19 +620,7 @@ OSStatus OnModifiersChangedEvent(EventHandlerCallRef nextHandler, EventRef theEv
   timerLock = [[NSObject alloc] init];
   keyUpLock = [[NSObject alloc] init];
 
-  // Check if Accessibility API is enabled
-  NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
-  if (!AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options)) {
-    NSAlert *alert = [SlateConfig warningAlertWithKeyEquivalents: [NSArray arrayWithObjects:@"Quit", @"Continue", nil]];
-    [alert setMessageText:@"Slate requires Accessibility permissions to manage windows."];
-    [alert setInformativeText:@"Please grant Accessibility access in System Settings > Privacy & Security > Accessibility, then relaunch Slate."];
-    [alert setAlertStyle:NSAlertStyleCritical];
-    NSInteger alertIndex = [alert runModal];
-    if (alertIndex == NSAlertFirstButtonReturn) {
-      SlateLogger(@"User selected quit");
-      [NSApp terminate:nil];
-    }
-  }
+  if (![self checkAccessibilityAccess]) return;
 
   // Read Config
   [self loadConfig];

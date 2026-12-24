@@ -25,7 +25,8 @@
 
 @interface JSWrapperUtils : NSObject
 
-+ (NSDictionary *)screenAndWindowValues:(NSString *)screen aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw;
++ (void)throwJSError:(NSException *)ex;
++ (NSDictionary *)screenAndWindowValues:(id)screen aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw;
 + (NSValue *)pointFromDict:(id)dict aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw;
 + (NSValue *)sizeFromDict:(id)dict aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw;
 + (NSValue *)rectFromDict:(id)dict aw:(AccessibilityWrapper *)aw sw:(ScreenWrapper *)sw;

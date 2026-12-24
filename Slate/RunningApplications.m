@@ -165,13 +165,7 @@ static void windowCreated(pid_t currPID, AXUIElementRef element, RunningApplicat
 }
 
 + (NSRunningApplication *)focusedApp {
-  NSWorkspace *sharedWorkspace = [NSWorkspace sharedWorkspace];
-  if ([sharedWorkspace respondsToSelector:@selector(frontmostApplication)]) {
-    return [sharedWorkspace frontmostApplication];
-  } else {
-    AccessibilityWrapper *aw = [[AccessibilityWrapper alloc] init];
-    return [NSRunningApplication runningApplicationWithProcessIdentifier:[aw processIdentifier]];
-  }
+  return [[NSWorkspace sharedWorkspace] frontmostApplication];
 }
 
 static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStringRef notification, void *refcon) {

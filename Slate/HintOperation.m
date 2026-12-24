@@ -328,7 +328,7 @@ CFComparisonResult rightToLeftWindows(const void *val1, const void *val2, void *
         SlateLogger(@"  Hinting Window: %@", title);
         NSArray *possibleHints = [[RunningApplications getInstance] windowIdsForTitle:title];
         for (NSNumber *possibleHint in possibleHints) {
-          if ([hints objectForKey:possibleHint]) continue;
+          if ([windows objectForKey:possibleHint]) continue;  // not `hints`, which outlives killHints
           [self setCurrentHint:[possibleHint integerValue]];
           [self createHintWindowFor:CFArrayGetValueAtIndex(windowsArr, i) inApp:appRef screenWrapper:sw];
           break;
@@ -374,6 +374,12 @@ CFComparisonResult rightToLeftWindows(const void *val1, const void *val2, void *
       CFRelease(appRef);
     }
     CFRelease(allWindows);
+  }
+
+  // Without a visible hint there is nothing to pick, so don't hold on to all hotkeys until the timer fires.
+  if ([windows count] == 0) {
+    [self killHints];
+    return NO;
   }
 
   // Register the escape hotkey
