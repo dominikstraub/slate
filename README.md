@@ -11,23 +11,20 @@ This is a fork of [mattr-/slate](https://github.com/mattr-/slate) (itself a fork
 
 ## Installation
 
-Slate is distributed through a personal Homebrew tap. Since Homebrew 6.0,
-third-party taps must be trusted before Homebrew will load them, so installation
-is a one-time trust step followed by the install:
+Slate is distributed through a personal Homebrew tap:
 
 ```bash
-brew tap dominikstraub/tap
-brew trust dominikstraub/tap
-brew install --cask slate
+brew install --cask dominikstraub/tap/slate
 ```
 
-If you'd rather trust only the Slate cask instead of the whole tap, swap the
-trust line for `brew trust --cask dominikstraub/tap/slate`.
+Since Homebrew 6.0, third-party casks must be trusted before Homebrew will load
+them. Installing or upgrading by the full name trusts the Slate cask only, not the
+whole tap.
 
-To update to a newer version (no re-trust needed):
+To update to a newer version:
 ```bash
 brew update
-brew upgrade --cask slate
+brew upgrade --cask dominikstraub/tap/slate
 ```
 
 Alternatively, download the latest DMG from the [Releases](../../releases) page, open it, and drag Slate to your Applications folder.
@@ -45,7 +42,7 @@ On first launch, Slate will ask for Accessibility permissions in System Settings
 * **All deprecated APIs replaced** — modern AppKit constants, `NSRunningApplication` for process management, `SMAppService` for login items, `AXIsProcessTrustedWithOptions` for accessibility checks
 * **Removed private API usage** — no longer uses `CGSMainConnectionID`/`CGSEventIsAppUnresponsive`
 * **Hardened runtime enabled** with proper entitlements for code signing and notarization
-* All 28 unit tests passing
+* All 33 unit tests passing
 
 ## Summary of Features
 
@@ -67,6 +64,13 @@ From the command line:
 ```bash
 xcodebuild -scheme Slate build
 ```
+
+Both build the Debug configuration, which has its own bundle ID (`com.slate.Slate.debug`). It needs its own Accessibility permission and keeps its snapshots separate from an installed Slate. To build with the regular bundle ID (`com.slate.Slate`), use the Release configuration:
+```bash
+xcodebuild -scheme Slate -configuration Release build
+```
+
+Don't run a local Release build next to an installed Slate: they share a bundle ID but are signed differently, so they compete for the same Accessibility permission.
 
 Run tests:
 ```bash

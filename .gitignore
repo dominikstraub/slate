@@ -1,6 +1,7 @@
 # Build output (Xcode uses DerivedData; nothing under build/ is generated anymore)
 build/
 # Release artifacts (see RELEASE.md)
+Slate.app/
 Slate.dmg
 dmg/
 # don't version xcode artifacts

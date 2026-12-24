@@ -619,7 +619,6 @@ static SlateConfig *_instance = nil;
   if (appSupportDir) {
     snapshotsFile = [appSupportDir URLByAppendingPathComponent:SNAPSHOTS_FILE];
   }
-  SlateLogger(@"TEST ------------- %@", [snapshotsFile absoluteString]);
   return snapshotsFile;
 }
 
