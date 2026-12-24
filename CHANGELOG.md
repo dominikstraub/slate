@@ -5,7 +5,7 @@
 - Support for the redesigned Accessibility permission in macOS 27.3:
   - The permission alert names the right System Settings pane, opens it, and relaunches Slate once it has access. macOS 27.3 no longer shows a prompt of its own
   - Slate warns at launch if it may only control chosen apps, which macOS reports as permission granted. The warning can be turned off
-  - In apps that Slate may not control, window hotkeys beep instead of failing silently or showing a JavaScript error, and `switch` can still bring them to the front
+  - In apps that Slate may not control, window operations beep instead of failing silently, JavaScript functions that don't check for a missing window beep instead of showing an error, and `switch` can still bring those apps to the front
 - Bug fixes:
   - `slate.default` in `~/.slate.js` ignored lists of resolutions, so those default layouts never activated (since 1.3)
   - `slate.windowUnderPoint`, `slate.screenUnderPoint`, `slate.isPointOffScreen`, `slate.isRectOffScreen`, `move` and `resize` on windows, and `doOperation` with a name and options ignored their arguments and did nothing (since 1.3)

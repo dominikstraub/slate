@@ -253,7 +253,8 @@ Get the currently focused [window](js-object-window.md).
 ```javascript
 var windowObject = slate.windowUnderPoint({
   "x" : xCoord,
-  "y" : yCoord
+  "y" : yCoord,
+  "screen" : screen
 });
 ```
 
@@ -261,6 +262,7 @@ Get the window under the point specified.
 
 * `xCoord` - the x coordinate to check. can be an Integer or an [Expression](configuration.md#expressions). e.g. `1337` or `"screenOriginX+screenSizeX/2"`.
 * `yCoord` - the y coordinate to check. can be an Integer or an [Expression](configuration.md#expressions). e.g. `1337` or `"screenOriginY+screenSizeY/2"`.
+* `screen` - (optional) the screen that Expressions are evaluated against. can be a [screen object](js-object-screen.md) or a [screen reference](directive-bind.md#screens) as a String or Number. e.g. `"1920x1080"` or `1`. defaults to the screen of the focused window, or the main screen if there is none. always pass it in [event callbacks](https://github.com/dominikstraub/slate/wiki/Events#wiki-focused-window). if the given screen doesn't exist, Expressions with screen or window values throw an error. if [`defaultToCurrentScreen`](directive-config.md#defaultToCurrentScreen) is `true`, a missing id or resolution means the current screen instead.
 
 **Alias:** `S.windowUnderPoint` or `S.wup`
 
@@ -334,7 +336,8 @@ Get the [screen object](js-object-screen.md) for the reference.
 ```javascript
 var screenObject = slate.screenUnderPoint({
   "x" : xCoord,
-  "y" : yCoord
+  "y" : yCoord,
+  "screen" : screen
 });
 ```
 
@@ -342,6 +345,7 @@ Get the screen under the point specified.
 
 * `xCoord` - the x coordinate to check. can be an Integer or an [Expression](configuration.md#expressions). e.g. `1337` or `"screenOriginX+screenSizeX/2"`.
 * `yCoord` - the y coordinate to check. can be an Integer or an [Expression](configuration.md#expressions). e.g. `1337` or `"screenOriginY+screenSizeY/2"`.
+* `screen` - (optional) the screen that Expressions are evaluated against. can be a [screen object](js-object-screen.md) or a [screen reference](directive-bind.md#screens) as a String or Number. e.g. `"1920x1080"` or `1`. defaults to the screen of the focused window, or the main screen if there is none. always pass it in [event callbacks](https://github.com/dominikstraub/slate/wiki/Events#wiki-focused-window). if the given screen doesn't exist, Expressions with screen or window values throw an error. if [`defaultToCurrentScreen`](directive-config.md#defaultToCurrentScreen) is `true`, a missing id or resolution means the current screen instead.
 
 **Alias:** `S.screenUnderPoint` or `S.sup`
 
@@ -350,7 +354,8 @@ Get the screen under the point specified.
 ```javascript
 var result = slate.isPointOffScreen({
   "x" : xCoord,
-  "y" : yCoord
+  "y" : yCoord,
+  "screen" : screen
 });
 ```
 
@@ -359,6 +364,7 @@ Check whether the given point is off screen or not.
 * `result` - `true` if the point is off screen, `false` otherwise.
 * `xCoord` - the x coordinate to check. can be an Integer or an [Expression](configuration.md#expressions). e.g. `1337` or `"screenOriginX+screenSizeX/2"`.
 * `yCoord` - the y coordinate to check. can be an Integer or an [Expression](configuration.md#expressions). e.g. `1337` or `"screenOriginY+screenSizeY/2"`.
+* `screen` - (optional) the screen that Expressions are evaluated against. can be a [screen object](js-object-screen.md) or a [screen reference](directive-bind.md#screens) as a String or Number. e.g. `"1920x1080"` or `1`. defaults to the screen of the focused window, or the main screen if there is none. always pass it in [event callbacks](https://github.com/dominikstraub/slate/wiki/Events#wiki-focused-window). if the given screen doesn't exist, Expressions with screen or window values throw an error. if [`defaultToCurrentScreen`](directive-config.md#defaultToCurrentScreen) is `true`, a missing id or resolution means the current screen instead.
 
 **Alias:** `S.isPointOffScreen` or `S.pntoff`
 
@@ -369,7 +375,8 @@ var result = slate.isRectOffScreen({
   "x" : xCoord,
   "y" : yCoord,
   "width" : width,
-  "height" : height
+  "height" : height,
+  "screen" : screen
 });
 ```
 
@@ -380,6 +387,7 @@ Check whether the given rectangle is off screen or not.
 * `yCoord` - the y coordinate of the top-left point of the rectangle to check. can be an Integer or an [Expression](configuration.md#expressions). e.g. `1337` or `"screenOriginY+screenSizeY/2"`.
 * `width` - the width of the rectangle to check. can be an Integer or an [Expression](configuration.md#expressions). e.g. `1337` or `"screenSizeX/2"`.
 * `height` - the height of the rectangle to check. can be an Integer or an [Expression](configuration.md#expressions). e.g. `1337` or `"screenSizeY/2"`.
+* `screen` - (optional) the screen that Expressions are evaluated against. can be a [screen object](js-object-screen.md) or a [screen reference](directive-bind.md#screens) as a String or Number. e.g. `"1920x1080"` or `1`. defaults to the screen of the focused window, or the main screen if there is none. always pass it in [event callbacks](https://github.com/dominikstraub/slate/wiki/Events#wiki-focused-window). if the given screen doesn't exist, Expressions with screen or window values throw an error. if [`defaultToCurrentScreen`](directive-config.md#defaultToCurrentScreen) is `true`, a missing id or resolution means the current screen instead.
 
 **Alias:** `S.isRectOffScreen` or `S.rectoff`
 

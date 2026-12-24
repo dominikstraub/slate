@@ -14,7 +14,7 @@ On macOS 27.3 and later, macOS doesn't add Slate to the list by itself:
 
 1. Click **+** and choose Slate under **Recently Requested**. If it isn't there, click **Choose App…** and select it in your Applications folder. Sometimes macOS skips the menu and opens the file dialog right away; select Slate there.
 2. Click **Override System Protections**.
-3. Click **OK** on each item, then **Allow System & App Protection Override**.
+3. Click **OK** on each item, then **Allow System & App Protection Override**, and confirm with your password or Touch ID.
 
 Slate relaunches as soon as it has access. While Slate controls other apps, macOS shows an indicator in the menu bar and a Live Activity. You can turn off the Live Activity with the info button next to Slate in the list.
 
@@ -22,12 +22,12 @@ Slate relaunches as soon as it has access. While Slate controls other apps, macO
 
 You can click **Choose Apps** in step 2 instead, to let Slate control only some apps. Slate then works with these limits:
 
-- Window hotkeys only work in the apps you chose. In any other app they beep.
-- Hints, layouts and snapshots skip the windows of all other apps.
+- Window hotkeys only work in the apps you chose. In any other app they beep. Hotkeys bound to a JavaScript function still run it, with `null` as the window, and only beep if it uses the window without checking for `null`.
+- Hints, layouts, snapshots and directional `focus` skip the windows of all other apps, and [window events](https://github.com/dominikstraub/slate/wiki/Events#wiki-window-related) and `appOpened` don't fire for them. If you allow another app later, relaunch Slate to get its window events.
 - Bindings to cmd-tab and cmd-shift-tab don't work.
 - New entries start as **Ask First**, which only gives Slate access until the next day. Set them to **Always**.
 
-To switch to full access later, remove Slate from the list and add it again with **Override System Protections**.
+To switch to full access later, remove Slate from the list and add it again with **Override System Protections**. Relaunch Slate if it doesn't relaunch by itself.
 
 ### Replacing another version ###
 
@@ -54,7 +54,7 @@ Download the latest DMG from the [Releases](https://github.com/dominikstraub/sla
 
 ## Build from Source ##
 
-1. Install Xcode 27.3 or later.
+1. Install Xcode 27.3 or later (requires macOS 26.6 or later).
 2. In the terminal, run: `git clone https://github.com/dominikstraub/slate.git ~/Developer/Slate`.
 3. Open `~/Developer/Slate/Slate.xcodeproj` with Xcode.
 4. Go to **Product** → **Archive** and wait a minute.
