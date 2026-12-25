@@ -34,6 +34,7 @@
   NSInteger currentHint;
   NSString *hintCharacters;
   BOOL ignoreHidden;
+  BOOL keepHintNumbers;
 
   BOOL spreadOnCollision;
   NSUInteger spreadSearchWidth;

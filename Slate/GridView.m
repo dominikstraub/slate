@@ -143,6 +143,11 @@
   [self setNeedsDisplay:YES];
 }
 
+// macOS doesn't always activate Slate for the grid, and the first click must work anyway.
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  return YES;
+}
+
 - (void)mouseDown:(NSEvent *)theEvent {
   BOOL keepOn = YES;
   NSPoint mouseLoc;

@@ -27,14 +27,24 @@
 #import "JSApplicationWrapper.h"
 #import "SlateConfig.h"
 
+// A window is identified by its AX element, because titles change and aren't unique.
+@interface TrackedWindow : NSObject
+@property(strong) id element;  // AXUIElementRef
+@property(strong) NSRunningApplication *app;
+@property(assign) AXObserverRef observer;  // NULL if it couldn't be registered
+@property(strong) NSNumber *hintNumber;    // nil until the window gets a hint
+@end
+
+@implementation TrackedWindow
+@end
+
 @interface RunningApplications ()
-- (void)releaseObserverForWindowNumber:(NSNumber *)windowNumber;
-- (NSNumber *)windowNumberForObserver:(AXObserverRef)observer;
+- (void)trackTitledWindow:(AXUIElementRef)element;
 @end
 
 @implementation RunningApplications
 
-@synthesize apps, appNameToApp, windows, appToWindows, titleToWindow, unusedWindowNumbers, nextWindowNumber, pidToObserver, windowNumberToObserver;
+@synthesize apps, appNameToApp, trackedWindows, pidToObserver;
 
 static RunningApplications *_instance = nil;
 
@@ -83,85 +93,32 @@ static void runWindowJSCallbacks(AXUIElementRef element, CFStringRef notificatio
 static void windowChanged(AXObserverRef observer, AXUIElementRef element, CFStringRef notification, void *refcon) {
   RunningApplications *ref = (__bridge RunningApplications *)refcon;
   SlateLogger(@">> WINDOW CHANGED, %@ <<", notification);
+  NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:[AccessibilityWrapper processIdentifierOfUIElement:element]];
   if (CFStringCompare(notification, kAXUIElementDestroyedNotification, 0) == kCFCompareEqualTo) {
     SlateLogger(@">> WINDOW DESTROYED <<");
-    // Release this window's observer and drop its registry entry, so the removeWindow below
-    // (via pruneWindows) can't double-release it. Fall back to a direct release if untracked.
-    NSNumber *destroyedNum = [ref windowNumberForObserver:observer];
-    if (destroyedNum != nil) {
-      [ref releaseObserverForWindowNumber:destroyedNum];
-    } else {
-      CFRunLoopRemoveSource([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
-      CFRelease(observer);
-    }
-    [ref pruneWindows];
+    [ref stopTrackingWindow:element];
   }
   NSString *eventName = prettyifyEventName([NSString stringWithFormat:@"%@", notification]);
   [[JSController getInstance] runCallbacks:eventName
-                                   payload:[[JSApplicationWrapper alloc] initWithRunningApplication:[NSRunningApplication runningApplicationWithProcessIdentifier:[AccessibilityWrapper processIdentifierOfUIElement:element]] screenWrapper:[[ScreenWrapper alloc] init]]];
+                                   payload:[[JSApplicationWrapper alloc] initWithRunningApplication:app screenWrapper:[[ScreenWrapper alloc] init]]];
 }
 
-static void registerForWindowDeath(AXUIElementRef element, RunningApplications *ref, NSNumber *windowNumber) {
-  // register for death event
-  AXError err;
-  AXObserverRef observer;
-  err = AXObserverCreate([AccessibilityWrapper processIdentifierOfUIElement:element], windowChanged, &observer);
-  if (err != kAXErrorSuccess) return; // observer is uninitialized on failure; don't use it
-  err = AXObserverAddNotification(observer, element, kAXUIElementDestroyedNotification, (__bridge void *)ref);
-  if (err != kAXErrorSuccess) {
-    AXObserverRemoveNotification(observer, element, kAXUIElementDestroyedNotification);
+// Returns NULL if the destroyed event can't be observed. The caller owns the observer.
+static AXObserverRef createWindowObserver(AXUIElementRef element, RunningApplications *ref) {
+  AXObserverRef observer = NULL;
+  if (AXObserverCreate([AccessibilityWrapper processIdentifierOfUIElement:element], windowChanged, &observer) != kAXErrorSuccess) return NULL;
+  if (AXObserverAddNotification(observer, element, kAXUIElementDestroyedNotification, (__bridge void *)ref) != kAXErrorSuccess) {
     CFRelease(observer);
-    return;
+    return NULL;
   }
   if ([[SlateConfig getInstance] getBoolConfig:JS_RECEIVE_MOVE_EVENT]) {
-    err = AXObserverAddNotification(observer, element, kAXMovedNotification, (__bridge void *)ref);
-    if (err != kAXErrorSuccess) {
-      AXObserverRemoveNotification(observer, element, kAXMovedNotification);
-      CFRelease(observer);
-      return;
-    }
+    AXObserverAddNotification(observer, element, kAXMovedNotification, (__bridge void *)ref);
   }
   if ([[SlateConfig getInstance] getBoolConfig:JS_RECEIVE_RESIZE_EVENT]) {
-    err = AXObserverAddNotification(observer, element, kAXResizedNotification, (__bridge void *)ref);
-    if (err != kAXErrorSuccess) {
-      AXObserverRemoveNotification(observer, element, kAXResizedNotification);
-      CFRelease(observer);
-      return;
-    }
+    AXObserverAddNotification(observer, element, kAXResizedNotification, (__bridge void *)ref);
   }
-  CFRunLoopAddSource ([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
-  // Track the observer by window number so it is released when the window leaves the model
-  // (prune / app death), not only on the destroy notification.
-  [[ref windowNumberToObserver] setObject:[NSValue valueWithPointer:observer] forKey:windowNumber];
-}
-
-// WINDOW INFO:
-//   0 = title
-//   1 = NSRunningApplication
-//   2 = window number
-static void windowCreated(pid_t currPID, AXUIElementRef element, RunningApplications *ref) {
-  SlateLogger(@">> WINDOW CREATED <<");
-  [ref pruneWindows];
-  NSString *title = [AccessibilityWrapper getTitle:element];
-  if (title == nil || [EMPTY isEqualToString:title]) return; // skip empty title windows because they are invisible
-  NSMutableArray *windowInfo = [NSMutableArray array];
-  [windowInfo addObject:title];
-  [windowInfo addObject:[NSRunningApplication runningApplicationWithProcessIdentifier:currPID]];
-  if ([[ref unusedWindowNumbers] count] > 0) {
-    [windowInfo addObject:[[ref unusedWindowNumbers] objectAtIndex:0]];
-    [[ref unusedWindowNumbers] removeObjectAtIndex:0];
-  } else {
-    [windowInfo addObject:[NSNumber numberWithInteger:[ref nextWindowNumber]]];
-    [ref setNextWindowNumber:[ref nextWindowNumber]+1];
-  }
-  [[ref windows] insertObject:windowInfo atIndex:0];
-  if ([[ref titleToWindow] objectForKey:title]) {
-    [[[ref titleToWindow] objectForKey:title] addObject:windowInfo];
-  } else {
-    [[ref titleToWindow] setObject:[NSMutableArray arrayWithObject:windowInfo] forKey:title];
-  }
-  [[[ref appToWindows] objectForKey:[NSNumber numberWithInteger:currPID]] addObject:windowInfo];
-  registerForWindowDeath(element, ref, [windowInfo objectAtIndex:2]);
+  CFRunLoopAddSource([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
+  return observer;
 }
 
 + (NSRunningApplication *)focusedApp {
@@ -171,101 +128,8 @@ static void windowCreated(pid_t currPID, AXUIElementRef element, RunningApplicat
 static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStringRef notification, void *refcon) {
   SlateLogger(@">>> %@ for %@", notification, [AccessibilityWrapper getRole:element]);
   if (![AccessibilityWrapper isWindow:element]) return;
-  RunningApplications *ref = (__bridge RunningApplications *)refcon;
-  pid_t currPID = [AccessibilityWrapper processIdentifierOfUIElement:element];
-
-  // Title Changed, update windows
-  if (CFStringCompare(notification, kAXTitleChangedNotification, 0) == kCFCompareEqualTo) {
-    SlateLogger(@">>> TITLE CHANGED TO %@", [AccessibilityWrapper getTitle:element]);
-    NSNumber *appPID = [NSNumber numberWithInteger:[AccessibilityWrapper processIdentifierOfUIElement:element]];
-    NSMutableArray *oldWindowsInApp = [[[ref appToWindows] objectForKey:appPID] mutableCopy];
-    AXUIElementRef titleAppRef = AXUIElementCreateApplication([appPID intValue]);
-    CFArrayRef windowsArr = [AccessibilityWrapper windowsInApp:titleAppRef];
-    CFRelease(titleAppRef);
-    // Remove all windows if app has no windows
-    if (!windowsArr || CFArrayGetCount(windowsArr) == 0) {
-      if (windowsArr) CFRelease(windowsArr);
-      return;
-    }
-    if (oldWindowsInApp == nil || [oldWindowsInApp count] == 0) {
-      CFRelease(windowsArr);
-      windowCreated(currPID, element, ref);
-      runWindowJSCallbacks(element, notification);
-      return;
-    }
-    // set up title counts
-    NSMutableDictionary *tmpTitleToCount = [NSMutableDictionary dictionary];
-    for (NSMutableArray *windowInfo in oldWindowsInApp) {
-      NSString *title = [windowInfo objectAtIndex:0];
-      if ([tmpTitleToCount objectForKey:title]) {
-        [tmpTitleToCount setObject:[NSNumber numberWithInteger:([[tmpTitleToCount objectForKey:title] integerValue]+1)] forKey:title];
-      } else {
-        [tmpTitleToCount setObject:[NSNumber numberWithInteger:1] forKey:title];
-      }
-    }
-    // figure out which title is new
-    NSString *newTitle = nil;
-    for (NSInteger i = 0; i < CFArrayGetCount(windowsArr); i++) {
-      AXUIElementRef window = CFArrayGetValueAtIndex(windowsArr, i);
-      NSString *currTitle = [AccessibilityWrapper getTitle:window];
-      NSNumber *currCount = [tmpTitleToCount objectForKey:currTitle];
-      if (currCount == nil || [currCount integerValue] == 0) {
-        newTitle = currTitle;
-      } else {
-        [tmpTitleToCount setObject:[NSNumber numberWithInteger:([currCount integerValue]-1)] forKey:currTitle];
-      }
-    }
-    // figure out which title is old
-    NSString *oldTitle = nil;
-    for (NSString *currTitle in [tmpTitleToCount allKeys]) {
-      NSNumber *currCount = [tmpTitleToCount objectForKey:currTitle];
-      if (currCount != nil && [currCount integerValue] > 0) {
-        oldTitle = currTitle;
-        break;
-      }
-    }
-    // out with the old and in with the new
-    if (oldTitle != nil && newTitle != nil) {
-      for (NSMutableArray *windowInfo in oldWindowsInApp) {
-        if ([[windowInfo objectAtIndex:0] isEqualToString:oldTitle]) {
-          [windowInfo removeObjectAtIndex:0];
-          [windowInfo insertObject:[AccessibilityWrapper getTitle:element] atIndex:0];
-          NSMutableArray *windowsForTitle = [[ref titleToWindow] objectForKey:oldTitle];
-          if (!windowsForTitle || [windowsForTitle count] == 0) continue;
-          if ([windowsForTitle count] == 1) {
-            [[ref titleToWindow] removeObjectForKey:oldTitle];
-          } else {
-            [windowsForTitle removeObject:windowInfo];
-          }
-          windowsForTitle = [[ref titleToWindow] objectForKey:[windowInfo objectAtIndex:0]];
-          if (!windowsForTitle) {
-            [[ref titleToWindow] setObject:[NSMutableArray arrayWithObject:windowInfo] forKey:[windowInfo objectAtIndex:0]];
-          } else {
-            [windowsForTitle insertObject:windowInfo atIndex:0];
-            [[ref titleToWindow] setObject:windowsForTitle forKey:[windowInfo objectAtIndex:0]];
-          }
-          [ref pruneWindows];
-          CFRelease(windowsArr);
-          runWindowJSCallbacks(element, notification);
-          return;
-        }
-      }
-    }
-    [ref pruneWindows];
-    CFRelease(windowsArr);
-    runWindowJSCallbacks(element, notification);
-    return;
-  }
-
-  // Focus Changed, update windows
-  if (CFStringCompare(notification, kAXFocusedWindowChangedNotification, 0) == kCFCompareEqualTo) {
-    [ref pruneWindows];
-    runWindowJSCallbacks(element, notification);
-    return;
-  }
-
-  // Window created, add to windows
-  windowCreated(currPID, element, ref);
+  // A new title or focus can belong to a window that isn't tracked yet, for example because it was on another Space.
+  [(__bridge RunningApplications *)refcon trackTitledWindow:element];
   runWindowJSCallbacks(element, notification);
   SlateLogger(@">>> END %@ for %@", notification, [AccessibilityWrapper getRole:element]);
 }
@@ -273,15 +137,10 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
 - (id)init {
   self = [super init];
   if (self) {
-    unusedWindowNumbers = [NSMutableArray array];
-    nextWindowNumber = 0;
     apps = [NSMutableArray array];
     appNameToApp = [NSMutableDictionary dictionary];
-    windows = [NSMutableArray array];
-    appToWindows = [NSMutableDictionary dictionary];
+    trackedWindows = [NSMutableArray array];
     pidToObserver = [NSMutableDictionary dictionary];
-    windowNumberToObserver = [NSMutableDictionary dictionary];
-    titleToWindow = [NSMutableDictionary dictionary];
     SlateLogger(@"------------------ Checking Running Applications ------------------");
     NSArray *appsArr = [[NSWorkspace sharedWorkspace] runningApplications];
     NSRunningApplication *currentApp = [NSRunningApplication currentApplication];
@@ -289,47 +148,9 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
       if ([RunningApplications isAppSelectable:app]) {
         SlateLogger(@"  Selectable: %@", [app localizedName]);
         [apps addObject:app];
-        [appNameToApp setObject:app forKey:[app localizedName]];
+        if ([app localizedName] != nil) [appNameToApp setObject:app forKey:[app localizedName]];
         SlateLogger(@"    I see application '%@'", [app localizedName]);
-        // check for windows
-        NSNumber *appPID = [NSNumber numberWithInteger:[app processIdentifier]];
-        [appToWindows setObject:[NSMutableArray array] forKey:appPID];
-        AXUIElementRef appRef = AXUIElementCreateApplication([app processIdentifier]);
-        CFArrayRef windowsArr = [AccessibilityWrapper windowsInApp:appRef];
-        if (windowsArr && CFArrayGetCount(windowsArr) > 0) {
-          SlateLogger(@"      Has Windows: %@", [app localizedName]);
-          for (NSInteger i = 0; i < CFArrayGetCount(windowsArr); i++) {
-            NSMutableArray *windowInfo = [NSMutableArray array];
-            AXUIElementRef window = CFArrayGetValueAtIndex(windowsArr, i);
-            NSString *title = [AccessibilityWrapper getTitle:window];
-            if (title == nil || [EMPTY isEqualToString:title]) continue; // skip empty title windows because they are invisible
-            SlateLogger(@"        Title: %@", title);
-            [windowInfo addObject:title];
-            [windowInfo addObject:app];
-            [windowInfo addObject:[NSNumber numberWithInteger:nextWindowNumber]];
-            if ([self isCurrentApplication:app] && [AccessibilityWrapper isMainWindow:window]) {
-              [windows insertObject:windowInfo atIndex:0];
-              [[appToWindows objectForKey:appPID] insertObject:windowInfo atIndex:0];
-            } else if ([AccessibilityWrapper isMainWindow:window]) {
-              [windows addObject:windowInfo];
-              [[appToWindows objectForKey:appPID] insertObject:windowInfo atIndex:0];
-            } else {
-              [windows addObject:windowInfo];
-              [[appToWindows objectForKey:appPID] addObject:windowInfo];
-            }
-            NSMutableArray *windowsForTitle = [titleToWindow objectForKey:title];
-            if (!windowsForTitle) {
-              [titleToWindow setObject:[NSMutableArray arrayWithObject:windowInfo] forKey:title];
-            } else {
-              [windowsForTitle addObject:windowInfo];
-              [titleToWindow setObject:windowsForTitle forKey:title];
-            }
-            registerForWindowDeath(window, self, [windowInfo objectAtIndex:2]);
-            nextWindowNumber++;
-          }
-        }
-        if (windowsArr) CFRelease(windowsArr);
-        CFRelease(appRef);
+        [self trackWindowsOfApp:app];
         if ([self isCurrentApplication:app]) {
           currentApp = app;
         }
@@ -388,79 +209,70 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
   return app == [NSRunningApplication currentApplication];
 }
 
-- (void)pruneWindows {
-  NSArray *windowsCopy = [windows copy];
-  for (NSArray *windowInfo in windowsCopy) {
-    if (![apps containsObject:[windowInfo objectAtIndex:1]]) {
-      [self removeWindow:windowInfo];
-      SlateLogger(@"  PRUNE Because app died");
-    }
-  }
-  for (NSRunningApplication *app in apps) {
-    NSNumber *appPID = [NSNumber numberWithInteger:[app processIdentifier]];
-    NSMutableArray *oldWindowsInApp = [[appToWindows objectForKey:appPID] mutableCopy];
-    CFArrayRef windowsArr = [AccessibilityWrapper windowsInRunningApp:app];
-    // Remove all windows if app has no windows
-    if (!windowsArr || CFArrayGetCount(windowsArr) == 0) {
-      NSArray *windowsToRemove = [[appToWindows objectForKey:appPID] copy];
-      for (NSArray *windowInfo in windowsToRemove) {
-        [self removeWindow:windowInfo];
-        SlateLogger(@"  PRUNE Because app has no windows");
-      }
-      if (windowsArr) CFRelease(windowsArr);
-      continue;
-    }
-    // Remove windows that are no longer open. No need to add windows that we havn't seen because technically our callback should catch it.
-    for (NSArray *windowInfo in oldWindowsInApp) {
-      BOOL found = NO;
-      for (NSInteger i = 0; i < CFArrayGetCount(windowsArr); i++) {
-        AXUIElementRef window = CFArrayGetValueAtIndex(windowsArr, i);
-        if ([[windowInfo objectAtIndex:0] isEqualToString:[AccessibilityWrapper getTitle:window]]) {
-          found = YES;
-        }
-      }
-      if (!found)  {
-        [self removeWindow:windowInfo];
-        SlateLogger(@"  PRUNE Because title mismatch");
-      }
-    }
-    CFRelease(windowsArr);
-  }
-}
-
-- (void)removeWindow:(NSArray *)windowInfo {
-  [self releaseObserverForWindowNumber:[windowInfo objectAtIndex:2]]; // free this window's death observer (was leaked on prune)
-  [unusedWindowNumbers addObject:[windowInfo objectAtIndex:2]];
-  [windows removeObject:windowInfo];
-  NSNumber *appPID = [NSNumber numberWithInteger:[[windowInfo objectAtIndex:1] processIdentifier]];
-  if ([appToWindows objectForKey:appPID] != nil) {
-    [[appToWindows objectForKey:appPID] removeObject:windowInfo];
-  }
-  NSMutableArray *windowsForTitle = [titleToWindow objectForKey:[windowInfo objectAtIndex:0]];
-  if (!windowsForTitle || [windowsForTitle count] <= 1) {
-    [titleToWindow removeObjectForKey:[windowInfo objectAtIndex:0]];
-  } else {
-    [windowsForTitle removeObject:windowInfo];
-    [titleToWindow setObject:windowsForTitle forKey:[windowInfo objectAtIndex:0]];
-  }
-}
-
-// Releases a per-window death observer (run-loop source + ref) and drops its registry entry.
-// Idempotent: a no-op if the window number has no tracked observer.
-- (void)releaseObserverForWindowNumber:(NSNumber *)windowNumber {
-  NSValue *v = [windowNumberToObserver objectForKey:windowNumber];
-  if (v == nil) return;
-  AXObserverRef observer = (AXObserverRef)[v pointerValue];
-  CFRunLoopRemoveSource([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
-  CFRelease(observer);
-  [windowNumberToObserver removeObjectForKey:windowNumber];
-}
-
-- (NSNumber *)windowNumberForObserver:(AXObserverRef)observer {
-  for (NSNumber *num in [windowNumberToObserver allKeys]) {
-    if ((AXObserverRef)[[windowNumberToObserver objectForKey:num] pointerValue] == observer) return num;
+- (TrackedWindow *)trackedWindowForElement:(AXUIElementRef)element {
+  for (TrackedWindow *window in trackedWindows) {
+    if (CFEqual((__bridge AXUIElementRef)[window element], element)) return window;
   }
   return nil;
+}
+
+- (void)trackWindow:(AXUIElementRef)element {
+  TrackedWindow *window = [self trackedWindowForElement:element];
+  if (window == nil) {
+    window = [[TrackedWindow alloc] init];
+    [window setElement:(__bridge id)element];
+    [window setApp:[NSRunningApplication runningApplicationWithProcessIdentifier:[AccessibilityWrapper processIdentifierOfUIElement:element]]];
+    [trackedWindows addObject:window];
+  }
+  // This can fail while the app is busy, so every later call tries again.
+  if ([window observer] == NULL) [window setObserver:createWindowObserver(element, self)];
+}
+
+// Windows without a title are skipped because they are invisible.
+- (void)trackTitledWindow:(AXUIElementRef)element {
+  if ([[AccessibilityWrapper getTitle:element] length] > 0) [self trackWindow:element];
+}
+
+- (void)trackWindowsOfApp:(NSRunningApplication *)app {
+  CFArrayRef windows = [AccessibilityWrapper windowsInRunningApp:app];
+  if (windows == NULL) return;
+  for (CFIndex i = 0; i < CFArrayGetCount(windows); i++) {
+    [self trackTitledWindow:CFArrayGetValueAtIndex(windows, i)];
+  }
+  CFRelease(windows);
+}
+
+// Only call this if the window was destroyed or its app quit. A window that is missing from its app's window list
+// can be on another Space, and while the screen is locked all windows look invalid.
+- (void)stopTracking:(TrackedWindow *)window {
+  if ([window observer] != NULL) {
+    CFRunLoopRemoveSource([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource([window observer]), kCFRunLoopDefaultMode);
+    CFRelease([window observer]);
+    [window setObserver:NULL];
+  }
+  [trackedWindows removeObjectIdenticalTo:window];
+}
+
+- (void)stopTrackingWindow:(AXUIElementRef)element {
+  TrackedWindow *window = [self trackedWindowForElement:element];
+  if (window != nil) [self stopTracking:window];
+}
+
+// The lowest number below the limit that no other window has, kept until the window is closed. Returns nil if there is
+// none, so that the window gets one on a later call, once another window is closed.
+- (NSNumber *)hintNumberForWindow:(AXUIElementRef)element limit:(NSInteger)limit {
+  [self trackWindow:element];
+  TrackedWindow *window = [self trackedWindowForElement:element];
+  if ([window hintNumber] == nil) {
+    NSArray *usedNumbers = [trackedWindows valueForKey:@"hintNumber"];
+    for (NSInteger i = 0; i < limit; i++) {
+      NSNumber *number = [NSNumber numberWithInteger:i];
+      if ([usedNumbers containsObject:number]) continue;
+      [window setHintNumber:number];
+      break;
+    }
+  }
+  return [window hintNumber];
 }
 
 /*- (void)notificationRecieved:(id)notification {
@@ -472,7 +284,14 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
   NSRunningApplication *activatedApp = [[notification userInfo] objectForKey:NSWorkspaceApplicationKey];
   if ([[activatedApp localizedName] isEqualToString:@"Slate"]) return;
   [self bringAppToFront:activatedApp];
-  [self pruneWindows];
+  // An app whose only window is on another Space doesn't send a focus event for it.
+  if ([RunningApplications isAppSelectable:activatedApp]) {
+    AXUIElementRef focusedWindow = [AccessibilityWrapper focusedWindowInRunningApp:activatedApp];  // +1 owned
+    if (focusedWindow != NULL) {
+      [self trackTitledWindow:focusedWindow];
+      CFRelease(focusedWindow);
+    }
+  }
   NSString *eventName = prettyifyEventName([notification name]);
   [[JSController getInstance] runCallbacks:eventName
                                    payload:[[JSApplicationWrapper alloc] initWithRunningApplication:activatedApp screenWrapper:[[ScreenWrapper alloc] init]]];
@@ -500,7 +319,6 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
     CFRelease(oldObserver);
     [pidToObserver removeObjectForKey:appPID];
   }
-  [appToWindows setObject:[NSMutableArray array] forKey:appPID];
   AXError err;
   AXUIElementRef sendingApp = AXUIElementCreateApplication([launchedApp processIdentifier]);
   AXObserverRef observer;
@@ -522,38 +340,9 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
   }
   CFRunLoopAddSource ([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
   [pidToObserver setObject:[NSValue valueWithPointer:observer] forKey:[NSNumber numberWithInteger:[launchedApp processIdentifier]]];
-  // add already created windows
-  CFArrayRef windowsArr = [AccessibilityWrapper windowsInApp:sendingApp];
-  if (windowsArr != NULL) {
-    for (NSInteger i = 0; i < CFArrayGetCount(windowsArr); i++) {
-      AXUIElementRef element = CFArrayGetValueAtIndex(windowsArr, i);
-      NSString *title = [AccessibilityWrapper getTitle:element];
-      if (title == nil || [EMPTY isEqualToString:title]) continue; // skip empty title windows because they are invisible
-      NSMutableArray *windowInfo = [NSMutableArray array];
-      [windowInfo addObject:title];
-      [windowInfo addObject:[NSRunningApplication runningApplicationWithProcessIdentifier:[launchedApp processIdentifier]]];
-      if ([[self unusedWindowNumbers] count] > 0) {
-        [windowInfo addObject:[[self unusedWindowNumbers] objectAtIndex:0]];
-        [[self unusedWindowNumbers] removeObjectAtIndex:0];
-      } else {
-        [windowInfo addObject:[NSNumber numberWithInteger:[self nextWindowNumber]]];
-        [self setNextWindowNumber:[self nextWindowNumber]+1];
-      }
-      [[self windows] insertObject:windowInfo atIndex:0];
-      NSMutableArray *windowsForTitle = [[self titleToWindow] objectForKey:title];
-      if (!windowsForTitle) {
-        [[self titleToWindow] setObject:[NSMutableArray arrayWithObject:windowInfo] forKey:title];
-      } else {
-        [windowsForTitle addObject:windowInfo];
-        [[self titleToWindow] setObject:windowsForTitle forKey:title];
-      }
-      [[[self appToWindows] objectForKey:[NSNumber numberWithInteger:[launchedApp processIdentifier]]] addObject:windowInfo];
-    }
-    CFRelease(windowsArr);
-  }
   CFRelease(sendingApp);
+  [self trackWindowsOfApp:launchedApp];
   [self bringAppToFront:launchedApp];
-  [self pruneWindows];
   NSString *eventName = prettyifyEventName([notification name]);
   [[JSController getInstance] runCallbacks:eventName
                                    payload:[[JSApplicationWrapper alloc] initWithRunningApplication:launchedApp screenWrapper:[[ScreenWrapper alloc] init]]];
@@ -563,9 +352,9 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
   SlateLogger(@"Killed: %@", [notification name]);
   NSRunningApplication *app = [[notification userInfo] objectForKey:NSWorkspaceApplicationKey];
   [apps removeObject:app];
-  [appNameToApp removeObjectForKey:[app localizedName]];
+  // An app that restarts itself can already have a new instance under this name.
+  if ([[appNameToApp objectForKey:[app localizedName]] isEqual:app]) [appNameToApp removeObjectForKey:[app localizedName]];
   NSNumber *appPID = [NSNumber numberWithInteger:[app processIdentifier]];
-  [appToWindows removeObjectForKey:appPID];
   NSValue *observerValue = [pidToObserver objectForKey:appPID];
   if (observerValue) {
     AXObserverRef observer = [observerValue pointerValue];
@@ -578,7 +367,9 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
     CFRelease(observer);
   }
   [pidToObserver removeObjectForKey:appPID];
-  [self pruneWindows];
+  for (TrackedWindow *window in [trackedWindows copy]) {
+    if ([[window app] isEqual:app]) [self stopTracking:window];
+  }
   [self bringAppToFront:[self currentApplication]];
   NSString *eventName = prettyifyEventName([notification name]);
   [[JSController getInstance] runCallbacks:eventName
@@ -589,6 +380,7 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
   if (![RunningApplications isAppSelectable:app]) return;
   [apps removeObject:app];
   [apps insertObject:app atIndex:0];
+  if ([app localizedName] != nil) [appNameToApp setObject:app forKey:[app localizedName]];
 #ifdef DEBUG
   SlateLogger(@"  New App Order:");
   for (NSRunningApplication *app in apps) {
@@ -599,16 +391,6 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
 
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(__unsafe_unretained id *)stackbuf count:(NSUInteger)len {
   return [apps countByEnumeratingWithState:state objects:stackbuf count:len];
-}
-
-- (NSArray *)windowIdsForTitle:(NSString *)title {
-  NSArray *windowsForTitle = [titleToWindow objectForKey:title];
-  if (windowsForTitle == nil || [windowsForTitle count] == 0) return nil;
-  NSMutableArray *windowIdsForTitle = [NSMutableArray array];
-  for(NSArray *windowInfo in windowsForTitle) {
-    [windowIdsForTitle addObject:[windowInfo objectAtIndex:2]];
-  }
-  return windowIdsForTitle;
 }
 
 @end

@@ -116,11 +116,10 @@
   return NSMakePoint(0,0);
 }
 
-// Assumes well-formed resize +100 or -10%
+// An unsigned value grows, like +100 or +10%.
 - (NSInteger)resizeStringToInt:(NSString *)resize withValue:(NSInteger) val {
-  if ([resize length] == 0) return 0; // empty expression: stringByReplacingCharactersInRange below would crash
   NSInteger sign = [resize hasPrefix:MINUS] ? -1 : 1;
-  NSString *magnitude = [resize stringByReplacingCharactersInRange:NSMakeRange(0,1) withString:EMPTY];
+  NSString *magnitude = ([resize hasPrefix:MINUS] || [resize hasPrefix:PLUS]) ? [resize substringFromIndex:1] : resize;
 
   if ([magnitude hasSuffix:PERCENT]) {
     magnitude = [magnitude stringByReplacingOccurrencesOfString:PERCENT withString:EMPTY];

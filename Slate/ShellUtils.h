@@ -23,7 +23,7 @@
 @interface ShellUtils : NSObject
 
 + (BOOL)commandExists:(NSString *)command;
-+ (NSTask *)run:(NSString *)command args:(NSArray *)args wait:(BOOL)wait path:(NSString *)path;
++ (NSTask *)run:(NSString *)command args:(NSArray *)args wait:(BOOL)wait path:(NSString *)path error:(NSError **)error;
 + (NSString *)run:(NSString *)commandAndArgs wait:(BOOL)wait path:(NSString *)path;
 
 @end

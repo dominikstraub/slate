@@ -49,6 +49,11 @@
   return self;
 }
 
+// The cell is hit by the click, not the GridView that handles it.
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  return YES;
+}
+
 - (void)activate {
   [self setBg:[self activeBg]];
   [self setNeedsDisplay:YES];

@@ -190,7 +190,7 @@ slate.default(screenConfig, action);
 
 Set a [default action](js-defaults.md) to be performed when a particular screen configuration is seen.
 
-* `screenConfig` is the configuration of screens that will default to `action`. can be an integer (number of screens e.g. `3`) or an Array of Strings (list of resolutions e.g. `["1920x1080","1680x1050","2560x1440"]`).
+* `screenConfig` is the configuration of screens that will default to `action`. can be a Number or String (number of screens e.g. `3` or `"3"`) or an Array of Strings (list of resolutions e.g. `["1920x1080","1680x1050","2560x1440"]`).
 * `action` is the action to perform when the `screenConfig` is seen. must be a layout name, snapshot name, Operation object or JavaScript function.
 
 **Alias:** `S.default` or `S.def`

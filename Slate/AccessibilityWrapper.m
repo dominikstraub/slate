@@ -24,6 +24,8 @@
 
 static AXUIElementRef systemWideElement = NULL;
 static NSDictionary *unselectableApps = nil;
+// Seconds. Every AX call blocks the main thread until the app answers, and the default timeout is much longer.
+static const float APP_TIMEOUT = 1.0;
 
 static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
   NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionTargetBundleIdentifier : (__bridge NSString *)target};
@@ -258,12 +260,7 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
 + (CFArrayRef)windowsInApp:(AXUIElementRef)app {
   [AccessibilityWrapper createSystemWideElement];
 
-  // Set a short messaging timeout so AX calls to unresponsive apps
-  // fail quickly instead of blocking the main thread for seconds.
-  // This replaces the old dispatch+semaphore appIsUnresponsive: check
-  // which blocked the main thread for up to 1s per app and could cause
-  // macOS to kill the process as unresponsive.
-  AXUIElementSetMessagingTimeout(app, 1.0);
+  AXUIElementSetMessagingTimeout(app, APP_TIMEOUT);
 
   CFArrayRef _windows;
   if (AXUIElementCopyAttributeValues(app, kAXWindowsAttribute, 0, 100, &_windows) == kAXErrorSuccess) {
@@ -282,6 +279,7 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
 + (AXUIElementRef)focusedWindowInRunningApp:(NSRunningApplication *)app {
   CFTypeRef _window = NULL;
   AXUIElementRef appRef = AXUIElementCreateApplication([app processIdentifier]);
+  AXUIElementSetMessagingTimeout(appRef, APP_TIMEOUT);
   AXUIElementCopyAttributeValue(appRef, (CFStringRef)NSAccessibilityFocusedWindowAttribute, (CFTypeRef *)&_window);
   CFRelease(appRef);
   return _window;

@@ -22,6 +22,7 @@
 
 #import <XCTest/XCTest.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <dlfcn.h>
 #import "AccessibilityWrapper.h"
 #import "ResizeOperation.h"
 #import "Operation.h"
@@ -37,6 +38,33 @@
 #import "SlateAppDelegate.h"
 #import "SlateConfig.h"
 #import "HintOperation.h"
+#import "RunningApplications.h"
+#import "ScreenState.h"
+#import "ScreenWrapper.h"
+#import "ShellOperation.h"
+#import "ShellUtils.h"
+
+static NSString *jsErrorFrom(NSString *script) {
+  JSController *jsc = [JSController getInstance];
+  return [[jsc
+      captureJSErrorAround:^{
+        [jsc evaluateRaw:script];
+      }
+                   context:@"config"] reason];
+}
+
+static NSString *exceptionReasonFrom(void (^block)(void)) {
+  @try {
+    block();
+  } @catch (NSException *ex) {
+    return [ex reason];
+  }
+  return nil;
+}
+
+@interface RunningApplications (Tested)
+- (void)bringAppToFront:(NSRunningApplication *)app;
+@end
 
 @interface TestRegressions : XCTestCase
 @end
@@ -64,13 +92,15 @@
   CFRelease(sys);
 }
 
-// Phase 3: resizeStringToInt parsing, including the empty-string crash guard.
+// Phase 3: resizeStringToInt parsing, including the empty string.
 - (void)testResizeStringToInt {
   ResizeOperation *op = [[ResizeOperation alloc] init];
   XCTAssertEqual([op resizeStringToInt:@"+100" withValue:500], (NSInteger)100, @"absolute +");
   XCTAssertEqual([op resizeStringToInt:@"-30" withValue:500], (NSInteger)-30, @"absolute -");
   XCTAssertEqual([op resizeStringToInt:@"+10%" withValue:500], (NSInteger)50, @"percent of value");
   XCTAssertEqual([op resizeStringToInt:@"-10%" withValue:500], (NSInteger)-50, @"negative percent");
+  XCTAssertEqual([op resizeStringToInt:@"150" withValue:500], (NSInteger)150, @"an unsigned value grows");
+  XCTAssertEqual([op resizeStringToInt:@"10%" withValue:500], (NSInteger)50, @"an unsigned percentage grows");
   XCTAssertEqual([op resizeStringToInt:@"" withValue:500], (NSInteger)0, @"empty string must not crash");
 }
 
@@ -99,6 +129,14 @@
   XCTAssertTrue([tlx containsString:@"-(screenSizeX-100)"], @"top-right X must subtract the parenthesized resize expression, got: %@", tlx);
 }
 
+- (void)testCornerResizeSeparators {
+  MoveOperation *op = [CornerOperation cornerOperationFromString:@"corner bottom-right resize:screenSizeX/2,screenSizeY/3"];
+  XCTAssertEqualObjects([[op dimensions] x], @"screenSizeX/2");
+  XCTAssertEqualObjects([[op dimensions] y], @"screenSizeY/3");
+  XCTAssertTrue([[[op topLeft] y] containsString:@"-(screenSizeY/3)"], @"got: %@", [[op topLeft] y]);
+  XCTAssertThrows([CornerOperation cornerOperationFromString:@"corner top-left resize:screenSizeX/2"], @"a single value must not be ignored");
+}
+
 // Phase 8: a malformed/hand-edited snapshots file (wrong inner shapes) must be
 // tolerated on load, not crash at launch.
 - (void)testMalformedSnapshotDictDoesNotCrash {
@@ -118,6 +156,8 @@
   id op = nil;
   XCTAssertNoThrow(op = [Operation operationWithName:@"resize" options:opts], @"numeric resize options should coerce, not throw");
   XCTAssertTrue([op isKindOfClass:[ResizeOperation class]], @"resize builds a ResizeOperation");
+  NSSize size = [op getDimensionsWithCurrentWindow:NSMakeRect(0, 0, 500, 400) screenWrapper:[[ScreenWrapper alloc] init]];
+  XCTAssertTrue(NSEqualSizes(size, NSMakeSize(600, 450)), @"got: %@", NSStringFromSize(size));
 }
 
 // Phase 4: Binding +keyCodeForString: returns a code for a known key and nil for an
@@ -264,6 +304,193 @@
   [[JSController getInstance] evaluateRaw:@"slate.default(['1x1'], slate.operationFromString('relaunch'))"];
   XCTAssertEqual([defaultLayouts count], count + 1, @"an array of resolutions must register a default");
   if ([defaultLayouts count] > count) [defaultLayouts removeLastObject];
+}
+
+// JavaScriptCore drops the prototype of an exported class while no instance is alive.
+- (void)testScreenIdSurvivesGarbageCollection {
+  // Private, but the public JSGarbageCollect may keep unused objects.
+  void (*collectGarbage)(JSContextRef) = dlsym(RTLD_DEFAULT, "JSSynchronousGarbageCollectForDebugging");
+  XCTAssertTrue(collectGarbage != NULL);
+  if (collectGarbage == NULL) return;
+  JSController *jsc = [JSController getInstance];
+  for (NSInteger i = 0; i < 3; i++) {
+    @autoreleasepool {
+      JSValue *garbage = [jsc evaluateRaw:@"(function() { for (var i = 0; i < 200000; i++) { var o = {a: [i]}; } return 0; })()"];
+      collectGarbage([[garbage context] JSGlobalContextRef]);
+    }
+  }
+  XCTAssertTrue([[jsc evaluateRaw:@"slate.screen().id() === slate.screen().screenId()"] toBool]);
+}
+
+- (void)testInvalidShellCommandBecomesJSError {
+  NSString *error = jsErrorFrom(@"slate.shell('')");
+  XCTAssertTrue([error containsString:@"Invalid Shell Parameter"], @"got: %@", error);
+}
+
+- (void)testInvalidLayoutBecomesJSError {
+  NSString *error = jsErrorFrom(@"slate.layout('invalidLayout', [])");
+  XCTAssertTrue([error containsString:@"Invalid Layout"], @"got: %@", error);
+}
+
+- (void)testLayoutRejectsInvalidOperations {
+  NSString *error = jsErrorFrom(@"slate.layout('invalidLayout', {iTerm: {operations: ['push left']}})");
+  XCTAssertTrue([error containsString:@"push left"], @"got: %@", error);
+  error = jsErrorFrom(@"slate.layout('invalidLayout', {iTerm: {operations: [undefined, function() {}]}})");
+  XCTAssertTrue([error containsString:@"iTerm"] && [error containsString:@"undefined"], @"got: %@", error);
+  error = jsErrorFrom(@"slate.layout('invalidLayout', {iTerm: {operations: undefined}})");
+  XCTAssertTrue([error containsString:@"iTerm"] && [error containsString:@"undefined"], @"got: %@", error);
+  XCTAssertNil([[[SlateConfig getInstance] layouts] objectForKey:@"invalidLayout"]);
+  [[[SlateConfig getInstance] layouts] removeObjectForKey:@"invalidLayout"];
+}
+
+- (void)testLayoutFinishesAfterFailedStep {
+  NSString *error = jsErrorFrom(@"slate.layout('failingLayout', {"
+                                 "  _before_: {operations: slate.operation('shell', {command: '/nonexistent/bogus-command'})},"
+                                 "  _after_: {operations: [function() { window.failingLayoutFinished = true; }]}"
+                                 "});"
+                                 "slate.operation('layout', {name: 'failingLayout'}).run();");
+  XCTAssertTrue([error containsString:@"bogus-command"], @"got: %@", error);
+  XCTAssertTrue([[[JSController getInstance] evaluateRaw:@"window.failingLayoutFinished === true"] toBool]);
+  [[[SlateConfig getInstance] layouts] removeObjectForKey:@"failingLayout"];
+}
+
+// Resolutions of another type would throw later, when the screens change.
+- (void)testInvalidDefaultBecomesJSError {
+  NSMutableArray *defaultLayouts = [[SlateConfig getInstance] defaultLayouts];
+  NSUInteger count = [defaultLayouts count];
+  for (NSString *config in @[ @"[1, 2]", @"[1, 'a']", @"'abc'" ]) {
+    NSString *error = jsErrorFrom([NSString stringWithFormat:@"slate.default(%@, 'someLayout')", config]);
+    XCTAssertTrue([error containsString:@"Invalid Screen Configuration"], @"%@ got: %@", config, error);
+  }
+  XCTAssertEqual([defaultLayouts count], count);
+  while ([defaultLayouts count] > count) [defaultLayouts removeLastObject];
+}
+
+- (void)testDefaultRejectsInvalidAction {
+  NSMutableArray *defaultLayouts = [[SlateConfig getInstance] defaultLayouts];
+  NSUInteger count = [defaultLayouts count];
+  NSString *error = jsErrorFrom(@"slate.default(2, {})");
+  XCTAssertTrue([error containsString:@"Invalid Default"], @"got: %@", error);
+  XCTAssertEqual([defaultLayouts count], count);
+}
+
+- (void)testJSDefaultForCountString {
+  NSMutableArray *defaultLayouts = [[SlateConfig getInstance] defaultLayouts];
+  NSUInteger count = [defaultLayouts count];
+  XCTAssertNil(jsErrorFrom(@"slate.default('2', 'someLayout')"));
+  XCTAssertEqual([defaultLayouts count], count + 1);
+  if ([defaultLayouts count] == count) return;
+  XCTAssertEqual([(ScreenState *)[defaultLayouts lastObject] type], TYPE_COUNT);
+  XCTAssertEqual([(ScreenState *)[defaultLayouts lastObject] count], (NSInteger)2);
+  [defaultLayouts removeLastObject];
+}
+
+// Events must not run while an operation waits, because they can change the app list it iterates over.
+- (void)testShellWaitIgnoresBackgroundChildrenAndEvents {
+  __block BOOL timerFired = NO;
+  NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.05
+                                                   repeats:NO
+                                                     block:^(NSTimer *t) {
+                                                       timerFired = YES;
+                                                     }];
+  ShellOperation *op = [[ShellOperation alloc] initWithCommand:@"/bin/sh" args:@[ @"-c", @"sleep 5 & sleep 0.5" ] waitForExit:YES currentPath:nil];
+  NSDate *start = [NSDate date];
+  XCTAssertTrue([op doOperation]);
+  NSTimeInterval elapsed = -[start timeIntervalSinceNow];
+  XCTAssertGreaterThan(elapsed, 0.4, @"must wait for the command itself");
+  XCTAssertLessThan(elapsed, 2, @"must not wait for its background child");
+  XCTAssertFalse(timerFired);
+  [timer invalidate];
+}
+
+// Without `wait` nobody reads the output, so the command must not block on it.
+- (void)testShellWithoutWaitCanWriteMuchOutput {
+  NSString *marker = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+  [ShellUtils run:[NSString stringWithFormat:@"/bin/sh -c 'yes aaaaaaaaaa | head -n 30000 && touch \"%@\"'", marker] wait:NO path:nil];
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+  while (![[NSFileManager defaultManager] fileExistsAtPath:marker] && [deadline timeIntervalSinceNow] > 0) [NSThread sleepForTimeInterval:0.05];
+  XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:marker]);
+  [[NSFileManager defaultManager] removeItemAtPath:marker error:NULL];
+}
+
+- (void)testShellOperationReportsLaunchFailure {
+  ShellOperation *badCommand = [[ShellOperation alloc] initWithCommand:@"/nonexistent/bogus-command" args:@[] waitForExit:NO currentPath:nil];
+  NSString *reason = exceptionReasonFrom(^{
+    [badCommand doOperation];
+  });
+  XCTAssertTrue([reason containsString:@"bogus-command"], @"got: %@", reason);
+  ShellOperation *badPath = [[ShellOperation alloc] initWithCommand:@"/bin/ls" args:@[] waitForExit:NO currentPath:@"/nonexistent/bogus-folder"];
+  reason = exceptionReasonFrom(^{
+    [badPath doOperation];
+  });
+  XCTAssertTrue([reason containsString:@"bogus-folder"], @"got: %@", reason);
+}
+
+// `resize +0 +0` returns NO because nothing changes. A chain would never get past such a sequence.
+- (void)testSequenceSucceedsWithNoOpStep {
+  Operation *sequence = [Operation operationFromString:@"sequence resize +0 +0 > resize +0 +0"];
+  AccessibilityWrapper *aw = [[AccessibilityWrapper alloc] initWithApp:NULL window:NULL];
+  ScreenWrapper *sw = [[ScreenWrapper alloc] init];
+  XCTAssertTrue([sequence doOperationWithAccessibilityWrapper:aw screenWrapper:sw]);
+  [aw setInited:NO];
+  XCTAssertFalse([sequence doOperationWithAccessibilityWrapper:aw screenWrapper:sw], @"there is no window to act on");
+}
+
+// Stand-ins for windows: AX elements of processes that don't exist, so no event can be registered for them.
+- (void)testTrackedWindowsKeepTheirHintNumber {
+  RunningApplications *running = [RunningApplications getInstance];
+  NSUInteger count = [[running trackedWindows] count];
+  AXUIElementRef first = AXUIElementCreateApplication(999991);
+  AXUIElementRef second = AXUIElementCreateApplication(999992);
+  AXUIElementRef third = AXUIElementCreateApplication(999993);
+  AXUIElementRef firstAgain = AXUIElementCreateApplication(999991);
+
+  [running trackWindow:first];
+  [running trackWindow:firstAgain];
+  XCTAssertEqual([[running trackedWindows] count], count + 1, @"equal elements are the same window");
+
+  NSNumber *secondNumber = [running hintNumberForWindow:second limit:100];
+  NSNumber *firstNumber = [running hintNumberForWindow:first limit:100];
+  NSNumber *thirdNumber = [running hintNumberForWindow:third limit:100];
+  XCTAssertEqual([firstNumber compare:secondNumber], NSOrderedDescending, @"numbers are assigned on request, not when tracking starts");
+  XCTAssertEqual([thirdNumber compare:firstNumber], NSOrderedDescending);
+  XCTAssertEqualObjects([running hintNumberForWindow:firstAgain limit:100], firstNumber);
+
+  [running stopTrackingWindow:first];
+  [running stopTrackingWindow:second];
+  XCTAssertEqualObjects([running hintNumberForWindow:third limit:100], thirdNumber, @"other windows keep their number");
+  XCTAssertEqualObjects([running hintNumberForWindow:first limit:100], secondNumber, @"the lowest free number is reused first");
+
+  AXUIElementRef fourth = AXUIElementCreateApplication(999994);
+  NSInteger limit = [thirdNumber integerValue] + 1;
+  AXUIElementRef filler = AXUIElementCreateApplication(999995);
+  [running hintNumberForWindow:filler limit:limit];
+  XCTAssertNil([running hintNumberForWindow:fourth limit:limit], @"there is no character left");
+  [running stopTrackingWindow:third];
+  XCTAssertEqualObjects([running hintNumberForWindow:fourth limit:limit], thirdNumber, @"a waiting window gets the next free number");
+
+  [running stopTrackingWindow:first];
+  [running stopTrackingWindow:fourth];
+  [running stopTrackingWindow:filler];
+  XCTAssertEqual([[running trackedWindows] count], count);
+  CFRelease(first);
+  CFRelease(second);
+  CFRelease(third);
+  CFRelease(firstAgain);
+  CFRelease(fourth);
+  CFRelease(filler);
+}
+
+// `hide`, `show` and `toggle` look up apps by name, including those started after Slate.
+- (void)testAppsInTheListCanBeFoundByName {
+  RunningApplications *running = [RunningApplications getInstance];
+  NSArray *order = [[running apps] copy];
+  NSRunningApplication *app = [order lastObject];
+  [[running appNameToApp] removeObjectForKey:[app localizedName]];
+  [running bringAppToFront:app];
+  XCTAssertEqualObjects([[running appNameToApp] objectForKey:[app localizedName]], app);
+  [[running appNameToApp] setObject:app forKey:[app localizedName]];
+  [[running apps] setArray:order];
 }
 
 @end

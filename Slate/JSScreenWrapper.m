@@ -45,6 +45,10 @@
   return self;
 }
 
+- (NSInteger)id {
+  return [self screenId];
+}
+
 - (id)rect {
   NSRect rect = [sw getScreenRectForRef:[self screenId]];
   return [[JSController getInstance] marshall:[NSDictionary dictionaryWithObjectsAndKeys:[NSNumber numberWithInteger:rect.size.width],

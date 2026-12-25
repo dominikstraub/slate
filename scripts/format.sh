@@ -54,7 +54,8 @@ case "$cmd" in
     fi
     ;;
   fix)
-    git clang-format --staged --extensions m,h --binary "$CF"
+    # It exits 1 after changing files, and 2 on errors.
+    git clang-format --staged --extensions m,h --binary "$CF" || [ $? -eq 1 ]
     echo "Formatted staged changed lines. Review, then 'git add' the result."
     ;;
   *)

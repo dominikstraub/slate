@@ -55,7 +55,6 @@
 }
 
 - (BOOL) doOperationWithAccessibilityWrapper:(AccessibilityWrapper *)aw screenWrapper:(ScreenWrapper *)sw {
-  BOOL success = YES;
   // When this sequence owns the wrapper (top-level invocation, aw == nil), re-grab
   // the focused window for each '|'-separated group so a `focus` in a prior group
   // is reflected. A passed-in (nested) wrapper is reused unchanged.
@@ -66,10 +65,11 @@
     if (![aw inited])
       return NO;
     for (NSInteger j = 0; j < [[[self operations] objectAtIndex:i] count]; j++) {
-      success = [[[[self operations] objectAtIndex:i] objectAtIndex:j] doOperationWithAccessibilityWrapper:aw screenWrapper:sw] && success;
+      [[[[self operations] objectAtIndex:i] objectAtIndex:j] doOperationWithAccessibilityWrapper:aw screenWrapper:sw];
     }
   }
-  return success;
+  // Ignores the results of the steps: a step that has nothing to do also returns NO, and a chain would never get past it.
+  return YES;
 }
 
 - (BOOL)testOperation {

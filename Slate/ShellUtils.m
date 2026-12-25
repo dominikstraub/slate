@@ -25,6 +25,7 @@
 
 @interface ShellUtils ()
 + (NSString *)resolveLaunchPath:(NSString *)command;
++ (dispatch_semaphore_t)launch:(NSTask *)task error:(NSError **)error;
 @end
 
 @implementation ShellUtils
@@ -77,7 +78,6 @@
     NSError *err = nil;
     if (![task launchAndReturnError:&err]) return expanded;
     NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
-    [task waitUntilExit];
     NSString *resolved = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if ([resolved hasPrefix:@"/"]) return resolved;
     return expanded; // builtin / function / not found: leave as-is
@@ -86,33 +86,37 @@
   }
 }
 
-+ (NSTask *)run:(NSString *)command args:(NSArray *)args wait:(BOOL)wait path:(NSString *)path {
+// Launches the task. The returned semaphore is signalled when it exits. Unlike -waitUntilExit, waiting
+// for it doesn't run the run loop: an event could change the app list that a layout is iterating over.
++ (dispatch_semaphore_t)launch:(NSTask *)task error:(NSError **)error {
+  dispatch_semaphore_t exited = dispatch_semaphore_create(0);
+  [task setTerminationHandler:^(NSTask *finishedTask) {
+    dispatch_semaphore_signal(exited);
+  }];
+  NSError *launchError = nil;
+  if (![task launchAndReturnError:&launchError]) {
+    NSLog(@"Could not run '%@': %@", [task launchPath], [launchError localizedDescription]);
+    if (error != NULL) *error = launchError;
+    return nil;
+  }
+  return exited;
+}
+
++ (NSTask *)run:(NSString *)command args:(NSArray *)args wait:(BOOL)wait path:(NSString *)path error:(NSError **)error {
   NSTask *task = [[NSTask alloc] init];
   [task setLaunchPath:[ShellUtils resolveLaunchPath:command]];
   [task setArguments:args];
   if (path != nil) [task setCurrentDirectoryPath:[path stringByExpandingTildeInPath]];
 
-  NSPipe *pipe = [NSPipe pipe];
-  [task setStandardOutput:pipe];
-  [task setStandardError:pipe];
+  // Nobody reads the output. With a pipe, a chatty command would block once it is full, and
+  // reading it to the end would also wait for background children that inherited it.
+  [task setStandardOutput:[NSFileHandle fileHandleWithNullDevice]];
+  [task setStandardError:[NSFileHandle fileHandleWithNullDevice]];
   [task setStandardInput:[NSFileHandle fileHandleWithNullDevice]]; // null stdin: a child that reads stdin gets EOF instead of hanging
 
-  // NOTE: stdout/stderr share `pipe`. In the wait branch we drain it before
-  // waitUntilExit, else a command emitting more than the pipe buffer (~64KB)
-  // would block on write() while we block in waitUntilExit -> deadlock (a user
-  // `shell '...' wait:true` can hit this via ShellOperation). The non-wait branch
-  // returns the task with an undrained pipe the caller owns and does not read, so
-  // a wait:false command emitting >64KB could stall in the background but cannot
-  // block our main thread; add a readabilityHandler drain if a caller ever needs it.
-  NSError *err = nil;
-  if (![task launchAndReturnError:&err]) {
-    SlateLogger(@"ERROR: could not launch '%@': %@", command, err);
-    return nil;
-  }
-  if (wait){
-    [[pipe fileHandleForReading] readDataToEndOfFile]; // drain BEFORE waiting to avoid a full-pipe deadlock
-    [task waitUntilExit];
-  }
+  dispatch_semaphore_t exited = [ShellUtils launch:task error:error];
+  if (exited == nil) return nil;
+  if (wait) dispatch_semaphore_wait(exited, DISPATCH_TIME_FOREVER);
   return task;
 }
 
@@ -134,23 +138,15 @@
   [task setArguments:args];
   if (path != nil) [task setCurrentDirectoryPath:[path stringByExpandingTildeInPath]];
 
-  NSPipe *pipe;
-  pipe = [NSPipe pipe];
-  [task setStandardOutput:pipe];
-  [task setStandardError:pipe];
+  NSPipe *pipe = wait ? [NSPipe pipe] : nil;  // without wait, nobody reads the output (see above)
+  [task setStandardOutput:wait ? pipe : [NSFileHandle fileHandleWithNullDevice]];
+  [task setStandardError:wait ? pipe : [NSFileHandle fileHandleWithNullDevice]];
   [task setStandardInput:[NSFileHandle fileHandleWithNullDevice]]; // null stdin: a child that reads stdin gets EOF instead of hanging
 
-  NSFileHandle *file;
-  file = [pipe fileHandleForReading];
-
-  NSError *err = nil;
-  if (![task launchAndReturnError:&err]) {
-    SlateLogger(@"ERROR: could not launch '%@': %@", command, err);
-    return nil;
-  }
-  if (!wait) return nil;
-  NSData *data = [file readDataToEndOfFile]; // drain BEFORE waiting to avoid a full-pipe deadlock
-  [task waitUntilExit];
+  dispatch_semaphore_t exited = [ShellUtils launch:task error:NULL];
+  if (exited == nil || !wait) return nil;
+  NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];  // drain BEFORE waiting to avoid a full-pipe deadlock
+  dispatch_semaphore_wait(exited, DISPATCH_TIME_FOREVER);
   NSString *res = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
   return res;
 }

@@ -98,6 +98,16 @@
   }
 }
 
+// An operation that throws counts as failed, so that one bad step doesn't keep the layout from arranging the other windows.
++ (BOOL)runOperation:(Operation *)op accessibilityWrapper:(AccessibilityWrapper *)aw screenWrapper:(ScreenWrapper *)sw errors:(NSMutableArray *)errors {
+  @try {
+    return aw == nil ? [op doOperation] : [op doOperationWithAccessibilityWrapper:aw screenWrapper:sw];
+  } @catch (NSException *ex) {
+    [errors addObject:ex];
+    return NO;
+  }
+}
+
 + (BOOL)activateLayout:(NSString *)name screenWrapper:(ScreenWrapper *)sw {
   Layout *layout = [[[SlateConfig getInstance] layouts] objectForKey:name];
   if (layout == nil) {
@@ -105,6 +115,7 @@
   }
 
   BOOL success = YES;
+  NSMutableArray *errors = [NSMutableArray array];
 
   id appsArray = nil;
   if ([[SlateConfig getInstance] getBoolConfig:LAYOUT_FOCUS_ON_ACTIVATE]) {
@@ -119,7 +130,7 @@
 
   // do before
   for (Operation *op in [layout before]) {
-    [op doOperation];
+    [LayoutOperation runOperation:op accessibilityWrapper:nil screenWrapper:sw errors:errors];
   }
 
   for (NSRunningApplication *app in appsArray) {
@@ -241,7 +252,7 @@
     if ([(ApplicationOptions *)[[layout appOptions] objectForKey:appName] repeat]) {
       for (NSInteger i = 0; i < CFArrayGetCount(windows); i++) {
         AccessibilityWrapper *aw = [[AccessibilityWrapper alloc] initWithApp:appRef window:CFArrayGetValueAtIndex(windows, i)];
-        appSuccess = [[operations objectAtIndex:((i-failedWindows) % [operations count])] doOperationWithAccessibilityWrapper:aw screenWrapper:sw] && appSuccess;
+        appSuccess = [LayoutOperation runOperation:[operations objectAtIndex:((i - failedWindows) % [operations count])] accessibilityWrapper:aw screenWrapper:sw errors:errors] && appSuccess;
         if ([[SlateConfig getInstance] getBoolConfig:LAYOUT_FOCUS_ON_ACTIVATE]) { [aw focus]; }
         if (![(ApplicationOptions *)[[layout appOptions] objectForKey:appName] ignoreFail] && !appSuccess)
           failedWindows++;
@@ -253,7 +264,7 @@
         if (i-failedWindows >= [operations count]) {
           opIndex = [operations count] - 1;
         }
-        appSuccess = [[operations objectAtIndex:opIndex] doOperationWithAccessibilityWrapper:aw screenWrapper:sw] && appSuccess;
+        appSuccess = [LayoutOperation runOperation:[operations objectAtIndex:opIndex] accessibilityWrapper:aw screenWrapper:sw errors:errors] && appSuccess;
         if ([[SlateConfig getInstance] getBoolConfig:LAYOUT_FOCUS_ON_ACTIVATE]) { [aw focus]; }
         if (![(ApplicationOptions *)[[layout appOptions] objectForKey:appName] ignoreFail] && !appSuccess)
           failedWindows++;
@@ -261,7 +272,7 @@
     } else {
       for (NSInteger i = 0; i < CFArrayGetCount(windows) && i-failedWindows < [operations count]; i++) {
         AccessibilityWrapper *aw = [[AccessibilityWrapper alloc] initWithApp:appRef window:CFArrayGetValueAtIndex(windows, i)];
-        appSuccess = [[operations objectAtIndex:(i-failedWindows)] doOperationWithAccessibilityWrapper:aw screenWrapper:sw] && appSuccess;
+        appSuccess = [LayoutOperation runOperation:[operations objectAtIndex:(i - failedWindows)] accessibilityWrapper:aw screenWrapper:sw errors:errors] && appSuccess;
         if ([[SlateConfig getInstance] getBoolConfig:LAYOUT_FOCUS_ON_ACTIVATE]) { [aw focus]; }
         if (![(ApplicationOptions *)[[layout appOptions] objectForKey:appName] ignoreFail] && !appSuccess)
           failedWindows++;
@@ -276,8 +287,9 @@
 
   // do after
   for (Operation *op in [layout after]) {
-    [op doOperation];
+    [LayoutOperation runOperation:op accessibilityWrapper:nil screenWrapper:sw errors:errors];
   }
+  if ([errors count] > 0) @throw [errors objectAtIndex:0];
   return success;
 }
 

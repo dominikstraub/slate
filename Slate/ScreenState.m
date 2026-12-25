@@ -73,19 +73,32 @@
   return self;
 }
 
++ (BOOL)isCountString:(id)screenConfig {
+  if (![screenConfig isKindOfClass:[NSString class]]) return NO;
+  return [[[NSNumber numberWithInteger:[screenConfig integerValue]] stringValue] isEqualToString:screenConfig];
+}
+
++ (BOOL)isArrayOfStrings:(id)screenConfig {
+  if (![screenConfig isKindOfClass:[NSArray class]]) return NO;
+  for (id resolution in screenConfig) {
+    if (![resolution isKindOfClass:[NSString class]]) return NO;
+  }
+  return YES;
+}
+
 - (id)initWithConfig:(id)screenConfig layout:(id)_layout {
   self = [self init];
   if (self) {
     [self setLayout:_layout];
-    if ([screenConfig isKindOfClass:[NSValue class]] || [screenConfig isKindOfClass:[NSNumber class]]) {
+    if ([screenConfig isKindOfClass:[NSNumber class]] || [ScreenState isCountString:screenConfig]) {
       [self setCount:[screenConfig integerValue]];
       [self setType:TYPE_COUNT];
-    } else if ([screenConfig isKindOfClass:[NSArray class]]) {
+    } else if ([ScreenState isArrayOfStrings:screenConfig]) {
       [self setResolutions:[screenConfig mutableCopy]];
       [resolutions sortUsingSelector:@selector(compare:)];
       [self setType:TYPE_RESOLUTIONS];
     } else {
-      return nil;
+      @throw([NSException exceptionWithName:@"Invalid Screen Configuration" reason:[NSString stringWithFormat:@"'%@' must be a number of screens or a list of resolutions", screenConfig] userInfo:nil]);
     }
   }
   return self;

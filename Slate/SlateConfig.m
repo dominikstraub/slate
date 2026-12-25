@@ -436,12 +436,17 @@ static SlateConfig *_instance = nil;
 }*/
 
 - (void)activateLayoutOrSnapshot:(id)name {
-  if ([name isKindOfClass:[Operation class]]) {
-    [name doOperation];
-  } else if ([layouts objectForKey:name] != nil) {
-    [LayoutOperation activateLayout:name];
-  } else if ([snapshots objectForKey:name] != nil) {
-    [ActivateSnapshotOperation activateSnapshot:name remove:NO];
+  // Called at launch and from a display callback, where nothing else catches exceptions.
+  @try {
+    if ([name isKindOfClass:[Operation class]]) {
+      [name doOperation];
+    } else if ([layouts objectForKey:name] != nil) {
+      [LayoutOperation activateLayout:name];
+    } else if ([snapshots objectForKey:name] != nil) {
+      [ActivateSnapshotOperation activateSnapshot:name remove:NO];
+    }
+  } @catch (NSException *ex) {
+    NSLog(@"Could not activate the default for this screen configuration: %@: %@", [ex name], [ex reason]);
   }
 }
 

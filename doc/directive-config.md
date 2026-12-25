@@ -160,12 +160,17 @@ The following descriptions are for the JavaScript configs. If you are using the 
 #### <a name="windowHintsOrder"/>`windowHintsOrder` ####
 - **type:** String. Must be one of `"none"`, `"persist"`, `"leftToRight"`, or `"rightToLeft"`.
 - **default:** `"leftToRight"`
-- Specifies the ordering of windows for Window Hints. If `"none"`, hints will be seemingly randomly ordered. If `"persist"`, hints will be randomly ordered but will remain the same throughout the life of the window (Currently does not work if windows have the same title). If `"leftToRight"`, hints will be ordered from the left of the screen to the right of the screen. If `"rightToLeft"`, hints will be ordered from the right of the screen to the left of the screen.
+- Specifies the ordering of windows for Window Hints. If `"none"`, hints will be seemingly randomly ordered. If `"persist"`, hints will be randomly ordered but will remain the same throughout the life of the window. If `"leftToRight"`, hints will be ordered from the left of the screen to the right of the screen. If `"rightToLeft"`, hints will be ordered from the right of the screen to the left of the screen.
 
 #### <a name="windowHintsShowIcons"/>`windowHintsShowIcons` ####
 - **type:** Boolean
 - **default:** `false`
 - If true, the application's icon will be shown as a background for the letter instead of the rectangle. This is useful if `windowHintsIgnoreHiddenWindows` is false so that you can know which application a hint for a hidden window belongs to.
+
+#### <a name="windowHintsIconAlpha"/>`windowHintsIconAlpha` ####
+- **type:** Number
+- **default:** `1.0`
+- The opacity of the application icon in a hint, from `0.0` (transparent) to `1.0` (opaque). Only used if `windowHintsShowIcons` is true.
 
 #### <a name="windowHintsSpread"/>`windowHintsSpread` ####
 - **type:** Boolean

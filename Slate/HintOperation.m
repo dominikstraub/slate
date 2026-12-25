@@ -92,12 +92,7 @@ static const UInt32 ESC_HINT_ID = 10001;
 // from the appRef.
 - (void)createHintWindowFor:(AXUIElementRef)windowRef inApp:(AXUIElementRef)appRef screenWrapper:(ScreenWrapper *)sw {
   SlateLogger(@"    attempting to hint");
-  NSString *hintCode = [self currentHintCode];
-  if (hintCode == nil) {
-    SlateLogger(@"    HINTCODE NIL!");
-    return;
-  }
-  NSNumber *currentHintNumber = [NSNumber numberWithInteger:currentHint];
+  if (!keepHintNumbers && [self currentHintCode] == nil) return;  // out of characters, so skip the slow checks
   AccessibilityWrapper *aw = [[AccessibilityWrapper alloc] initWithApp:appRef window:windowRef];
   NSPoint wTL = [aw getCurrentTopLeft];
   NSSize wSize = [aw getCurrentSize];
@@ -158,6 +153,16 @@ static const UInt32 ESC_HINT_ID = 10001;
       return;
     }
   }
+
+  // Only now, so that windows without a visible hint don't use up characters.
+  if (keepHintNumbers) {
+    NSNumber *hintNumber = [[RunningApplications getInstance] hintNumberForWindow:windowRef limit:[hintCharacters length]];
+    if (hintNumber == nil) return;
+    [self setCurrentHint:[hintNumber integerValue]];
+  }
+  NSString *hintCode = [self currentHintCode];
+  if (hintCode == nil) return;
+  NSNumber *currentHintNumber = [NSNumber numberWithInteger:currentHint];
 
   if (spreadOnCollision) {
     // if it collides, spread it down
@@ -285,10 +290,11 @@ CFComparisonResult rightToLeftWindows(const void *val1, const void *val2, void *
   [self evalOptionsWithAccessibilityWrapper:iamnil screenWrapper:sw];
   [(SlateAppDelegate *)[NSApp delegate] setCurrentHintOperation:self];
   ignoreHidden = [[SlateConfig getInstance] getBoolConfig:WINDOW_HINTS_IGNORE_HIDDEN_WINDOWS];
+  keepHintNumbers = [[[SlateConfig getInstance] getConfig:WINDOW_HINTS_ORDER] isEqualToString:WINDOW_HINTS_ORDER_PERSIST];
   [self setCurrentHint:0];
   [frames removeAllObjects];
   [self setCurrentWindow:[[AccessibilityWrapper alloc] init]];
-  if ([[[SlateConfig getInstance] getConfig:WINDOW_HINTS_ORDER] isEqualToString:WINDOW_HINTS_ORDER_NONE]) {
+  if (keepHintNumbers || [[[SlateConfig getInstance] getConfig:WINDOW_HINTS_ORDER] isEqualToString:WINDOW_HINTS_ORDER_NONE]) {
     // normal fast way
     for (NSRunningApplication *app in [RunningApplications getInstance]) {
       pid_t appPID = [app processIdentifier];
@@ -305,34 +311,6 @@ CFComparisonResult rightToLeftWindows(const void *val1, const void *val2, void *
         if (title == nil || [EMPTY isEqualToString:title]) continue; // skip empty title windows because they are invisible
         SlateLogger(@"  Hinting Window: %@", title);
         [self createHintWindowFor:CFArrayGetValueAtIndex(windowsArr, i) inApp:appRef screenWrapper:sw];
-      }
-      CFRelease(windowsArr);
-      CFRelease(appRef);
-    }
-  } else if ([[[SlateConfig getInstance] getConfig:WINDOW_HINTS_ORDER] isEqualToString:WINDOW_HINTS_ORDER_PERSIST]) {
-    // same hint always
-    for (NSRunningApplication *app in [RunningApplications getInstance]) {
-      pid_t appPID = [app processIdentifier];
-      SlateLogger(@"I see application '%@' with pid '%d'", [app localizedName], appPID);
-      AXUIElementRef appRef = AXUIElementCreateApplication(appPID);
-      CFArrayRef windowsArr = [AccessibilityWrapper windowsInApp:appRef];
-      if (!windowsArr || CFArrayGetCount(windowsArr) == 0) {
-        if (windowsArr) CFRelease(windowsArr);
-        CFRelease(appRef);
-        continue;
-      }
-      for (NSInteger i = 0; i < CFArrayGetCount(windowsArr); i++) {
-        NSString *title = [AccessibilityWrapper getTitle:CFArrayGetValueAtIndex(windowsArr, i)];
-        if (title == nil || [EMPTY isEqualToString:title]) continue; // skip empty title windows because they are invisible
-        if ([[RunningApplications getInstance] windowIdsForTitle:title] == nil) continue;
-        SlateLogger(@"  Hinting Window: %@", title);
-        NSArray *possibleHints = [[RunningApplications getInstance] windowIdsForTitle:title];
-        for (NSNumber *possibleHint in possibleHints) {
-          if ([windows objectForKey:possibleHint]) continue;  // not `hints`, which outlives killHints
-          [self setCurrentHint:[possibleHint integerValue]];
-          [self createHintWindowFor:CFArrayGetValueAtIndex(windowsArr, i) inApp:appRef screenWrapper:sw];
-          break;
-        }
       }
       CFRelease(windowsArr);
       CFRelease(appRef);

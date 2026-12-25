@@ -28,6 +28,7 @@
 #import "ShellUtils.h"
 #import "JSApplicationWrapper.h"
 #import "JSOperationWrapper.h"
+#import "JSWrapperUtils.h"
 
 @interface JSController ()
 // Slot for the last JS error captured by the context exceptionHandler. Main-thread-only
@@ -179,16 +180,6 @@ static JSController *_instance = nil;
     [self runFile:[[NSBundle mainBundle] pathForResource:@"underscore" ofType:@"js"]];
     [self runFile:[[NSBundle mainBundle] pathForResource:@"utils" ofType:@"js"]];
     [self runFile:[[NSBundle mainBundle] pathForResource:@"initialize" ofType:@"js"]];
-    // Add backward-compat alias: screen.id() was the old JS API name for screenId
-    [jsContext evaluateScript:@"(function() {"
-     "  var sw = window._info.screen();"
-     "  if (sw && sw.__proto__) {"
-     "    Object.defineProperty(sw.__proto__, 'id', {"
-     "      get: function() { return this.screenId; },"
-     "      configurable: true"
-     "    });"
-     "  }"
-     "})();"];
   } @catch (NSException *ex) {
     SlateLogger(@"   ERROR %@",[ex name]);
     NSAlert *alert = [SlateConfig warningAlertWithKeyEquivalents: [NSArray arrayWithObjects:@"Quit", @"Skip", nil]];
@@ -280,81 +271,68 @@ static JSController *_instance = nil;
   }
 }
 
-- (NSString *)layout:(NSString *)name hash:(JSValue *)hash {
-  NSMutableDictionary *dict = [[self unmarshall:hash] mutableCopy];
-  for (NSString *app in [dict allKeys]) {
-    id tmpDict = [dict objectForKey:app];
-    if (![tmpDict isKindOfClass:[NSDictionary class]]) {
-      continue;
+// Takes one operation or function, or an array of them. Checks the JSValue, because unmarshall: drops undefined
+// entries, and the remaining operations would then apply to the wrong windows.
+- (NSArray *)layoutOperationsFrom:(JSValue *)value app:(NSString *)app {
+  NSMutableArray *ops = [NSMutableArray array];
+  NSInteger count = [value isArray] ? [[value valueForProperty:@"length"] toInt32] : 1;
+  for (NSInteger i = 0; i < count; i++) {
+    JSValue *item = [value isArray] ? [value valueAtIndex:i] : value;
+    id op = [self unmarshall:item];
+    if ([op isKindOfClass:[Operation class]]) {
+      [ops addObject:op];
+    } else if ([op isKindOfClass:[JSValue class]]) {  // unmarshall: only leaves functions as a JSValue
+      [ops addObject:[JSOperation jsOperationWithFunction:op]];
+    } else {
+      @throw([NSException exceptionWithName:@"Invalid Layout" reason:[NSString stringWithFormat:@"operation %ld for '%@' is '%@', but must be an operation or a function", (long)i + 1, app, item] userInfo:nil]);
     }
-    NSMutableDictionary *appDict = [tmpDict mutableCopy];
-    if ([appDict objectForKey:OPT_OPERATIONS] == nil) {
-      continue;
-    }
-    id _operations = [appDict objectForKey:OPT_OPERATIONS];
-    NSMutableArray *ops = [NSMutableArray array];
-    if ([_operations isKindOfClass:[Operation class]]) {
-      [ops addObject:_operations];
-    } else if ([_operations isKindOfClass:[JSValue class]]) {
-      NSString *type = [self jsTypeof:_operations];
-      if ([@"function" isEqualToString:type]) {
-        Operation *op = [JSOperation jsOperationWithFunction:_operations];
-        if (op == nil) { continue; }
-        [ops addObject:op];
-      }
-    } else if ([_operations isKindOfClass:[NSArray class]]) {
-      for (id obj in _operations) {
-        if ([obj isKindOfClass:[Operation class]]) {
-          [ops addObject:obj];
-        } else if ([obj isKindOfClass:[JSValue class]]) {
-          NSString *type = [self jsTypeof:obj];
-          if ([@"function" isEqualToString:type]) {
-            Operation *op = [JSOperation jsOperationWithFunction:obj];
-            if (op == nil) { continue; }
-            [ops addObject:op];
-          }
-        }
-      }
-    }
-    if ([ops count] == 0) { continue; }
-    [appDict setObject:ops forKey:OPT_OPERATIONS];
-    [dict setObject:appDict forKey:app];
   }
-  if (![[SlateConfig getInstance] addLayout:name dict:dict]) { return nil; }
-  return name;
+  return ops;
+}
+
+- (NSString *)layout:(NSString *)name hash:(JSValue *)hash {
+  @try {
+    id appConfigs = [self unmarshall:hash];
+    if (![appConfigs isKindOfClass:[NSDictionary class]]) {
+      @throw([NSException exceptionWithName:@"Invalid Layout" reason:[NSString stringWithFormat:@"layout '%@' must be a hash of applications", name] userInfo:nil]);
+    }
+    NSMutableDictionary *dict = [appConfigs mutableCopy];
+    for (NSString *app in [appConfigs allKeys]) {
+      id appConfig = [appConfigs objectForKey:app];
+      JSValue *appHash = [hash valueForProperty:app];
+      if (![appConfig isKindOfClass:[NSDictionary class]] || ![appHash hasProperty:OPT_OPERATIONS]) continue;
+      NSMutableDictionary *appDict = [appConfig mutableCopy];
+      [appDict setObject:[self layoutOperationsFrom:[appHash valueForProperty:OPT_OPERATIONS] app:app] forKey:OPT_OPERATIONS];
+      [dict setObject:appDict forKey:app];
+    }
+    return [[SlateConfig getInstance] addLayout:name dict:dict] ? name : nil;
+  } @catch (NSException *ex) {
+    [JSWrapperUtils throwJSError:ex];
+    return nil;
+  }
 }
 
 - (void)default:(JSValue *)config toAction:(JSValue *)_action {
-  id screenConfig = [self unmarshall:config];
-  if ([screenConfig isKindOfClass:[NSNumber class]] || [screenConfig isKindOfClass:[NSValue class]] || [screenConfig isKindOfClass:[NSString class]]) {
-    // count
-  } else if ([screenConfig isKindOfClass:[NSArray class]]) {
-    // resolutions
-  } else {
-    return;
-  }
-  id action = [self unmarshall:_action];
-  id name = nil;
-  if ([action isKindOfClass:[NSString class]]) {
-    name = action;
-  } else if ([action isKindOfClass:[Operation class]]) {
-    name = action; // a native operation (e.g. from slate.operation(...)) — pass through, don't drop it
-  } else if ([action isKindOfClass:[JSValue class]]) {
-    NSString *type = [self jsTypeof:action];
-    if ([@"function" isEqualToString:type]) {
-      name = [JSOperation jsOperationWithFunction:action];
+  @try {
+    id action = [self unmarshall:_action];
+    if ([action isKindOfClass:[JSValue class]]) action = [JSOperation jsOperationWithFunction:action];  // unmarshall: only leaves functions as a JSValue
+    if (![action isKindOfClass:[NSString class]] && ![action isKindOfClass:[Operation class]]) {
+      @throw([NSException exceptionWithName:@"Invalid Default" reason:[NSString stringWithFormat:@"'%@' must be a layout name, snapshot name, operation or function", action] userInfo:nil]);
     }
-  } else {
-    return;
+    [[SlateConfig getInstance] addDefault:[self unmarshall:config] layout:action];
+  } @catch (NSException *ex) {
+    [JSWrapperUtils throwJSError:ex];
   }
-  [[SlateConfig getInstance] addDefault:screenConfig layout:name];
 }
 
 - (NSString *)shell:(NSString *)commandAndArgs wait:(NSNumber *)wait path:(id)path {
-  if ([path isKindOfClass:[JSValue class]] && [(JSValue *)path isUndefined]) {
-    return [ShellUtils run:commandAndArgs wait:[wait boolValue] path:nil];
+  if ([path isKindOfClass:[JSValue class]] && [(JSValue *)path isUndefined]) path = nil;
+  @try {
+    return [ShellUtils run:commandAndArgs wait:[wait boolValue] path:path];
+  } @catch (NSException *ex) {
+    [JSWrapperUtils throwJSError:ex];
+    return nil;
   }
-  return [ShellUtils run:commandAndArgs wait:[wait boolValue] path:path];
 }
 
 - (JSValue *)operation:(NSString *)name options:(JSValue *)opts {

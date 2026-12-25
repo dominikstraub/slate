@@ -23,30 +23,21 @@
 @interface RunningApplications : NSObject <NSFastEnumeration> {
   NSMutableArray *apps;
   NSMutableDictionary *appNameToApp;
-  NSMutableArray *windows;
-  NSMutableDictionary *appToWindows;
-  NSMutableDictionary *titleToWindow;
-  NSInteger nextWindowNumber;
-  NSMutableArray *unusedWindowNumbers;
+  NSMutableArray *trackedWindows;
   NSMutableDictionary *pidToObserver;
-  NSMutableDictionary *windowNumberToObserver;
 }
 
 @property NSMutableArray *apps;
 @property NSMutableDictionary *appNameToApp;
-@property NSMutableArray *windows;
-@property NSMutableDictionary *appToWindows;
-@property NSMutableDictionary *titleToWindow;
-@property (assign) NSInteger nextWindowNumber;
-@property NSMutableArray *unusedWindowNumbers;
+@property NSMutableArray *trackedWindows;
 @property NSMutableDictionary *pidToObserver;
-@property NSMutableDictionary *windowNumberToObserver;
 
 + (RunningApplications *)getInstance;
 + (BOOL)isAppSelectable:(NSRunningApplication *)app;
 + (NSRunningApplication *)focusedApp;
 
-- (void)pruneWindows;
-- (NSArray *)windowIdsForTitle:(NSString *)title;
+- (void)trackWindow:(AXUIElementRef)element;
+- (void)stopTrackingWindow:(AXUIElementRef)element;
+- (NSNumber *)hintNumberForWindow:(AXUIElementRef)element limit:(NSInteger)limit;
 
 @end

@@ -12,6 +12,21 @@
   - Errors in operations run from JavaScript, such as an unknown layout, an invalid option or an invalid expression, show a JavaScript error instead of terminating Slate
   - The `screen` parameter of window and point functions can be a number, as in operations
   - Hints with `windowHintsOrder` set to `persist` appear every time, not just once per window
+  - `screen.id()` in `~/.slate.js` stopped working some time after launch (since 1.3)
+  - `slate.shell` with an empty command and `slate.layout` or `slate.default` with invalid arguments show a JavaScript error instead of terminating Slate (since 1.3) or being ignored
+  - `slate.default` ignored a number of screens given as a string, such as `"2"`
+  - `shell` with `wait` no longer blocks Slate until background processes started by the command exit (since 1.4)
+  - A `shell` operation that can't be started shows an error again instead of doing nothing (since 1.4)
+  - A layout arranges the remaining windows when one of its operations fails with an error, and shows the error afterwards
+  - `slate.shell` without `wait` no longer stalls commands that write a lot of output
+  - `resize` with numbers in JavaScript, or without a `+` in `~/.slate`, resized by the wrong amount
+  - `corner` accepts `resize:x,y` again, and shows an error for an invalid `resize` instead of ignoring it (since 1.4)
+  - A `sequence` inside a `chain` or layout only counts as failed if there is no window, no longer if one of its operations fails or has nothing to do (since 1.4)
+  - `windowMoved`, `windowResized` and `windowClosed` no longer stop for a window after switching Spaces, a title change or a hang of its app (since 1.4), and also fire for windows that an app opens right at its launch
+  - An app that doesn't respond no longer slows down Slate on every window and app switch (since 1.3)
+  - Hints with `windowHintsOrder` set to `persist` also work for windows with the same title, and keep their letter when the title changes
+  - `hide`, `show` and `toggle` with an app name, and layouts with `layoutFocusOnActivate`, ignored apps that were started or restarted after Slate
+  - The first click on the grid works even if macOS doesn't activate Slate
   - `hint` no longer blocks all Slate hotkeys for a few seconds when there is no window to show a hint for, and `grid` no longer opens when there is no window to resize
 - Building from source requires Xcode 27.3 or later
 

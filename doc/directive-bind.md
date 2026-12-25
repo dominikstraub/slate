@@ -75,8 +75,8 @@ Will bind the keystroke ctrl-numpad1 to moving the window to the screen at index
 resize x y anchor
 ```
 
-* `x` is the amount to resize width either as a percent or a hard value (+10% or -100)
-* `y` is the amount to resize height either as a percent or a hard value (+10% or -100)
+* `x` is the amount to resize width either as a percent or a hard value (+10% or -100). Without a sign, the window grows.
+* `y` is the amount to resize height either as a percent or a hard value (+10% or -100). Without a sign, the window grows.
 * `anchor` (optional) is which corner to anchor on: `top-left`, `top-right`, `bottom-left`, or `bottom-right`. (Default is `top-left`.)
 
 Example:
@@ -148,7 +148,7 @@ corner direction style screen
 ```
 
 * `direction` is any of `top-left`, `top-right`, `bottom-left`, `bottom-right`.
-* `style` (optional) is `resize:x-expression;y-expression`. (Default will not resize.)
+* `style` (optional) is `resize:x-expression;y-expression` or `resize:x-expression,y-expression`. (Default will not resize.)
 * `screen` (optional) is the reference to the screen of the window's desired position. If this is not specified, it will default to the screen the window is currently on. See the table at the beginning of the Operation section for more information.
 
 Example:

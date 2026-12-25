@@ -60,8 +60,11 @@
 
 - (BOOL)doOperationWithAccessibilityWrapper:(AccessibilityWrapper *)iamnil screenWrapper:(ScreenWrapper *)iamalsonil {
   [self evalOptionsWithAccessibilityWrapper:iamnil screenWrapper:iamalsonil];
-  NSTask *task = [ShellUtils run:[self command] args:[self args] wait:[self waitForExit] path:[self currentPath]];
-  return task != nil;
+  NSError *error = nil;
+  if ([ShellUtils run:[self command] args:[self args] wait:[self waitForExit] path:[self currentPath] error:&error] == nil) {
+    @throw([NSException exceptionWithName:@"Shell Operation Failed" reason:[NSString stringWithFormat:@"Could not run '%@': %@", [self command], [error localizedDescription]] userInfo:nil]);
+  }
+  return YES;
 }
 
 - (BOOL)testOperation {

@@ -25,6 +25,7 @@
 @class ScreenWrapper;
 
 @protocol JSScreenWrapperExports <JSExport>
+- (NSInteger)id;
 - (NSInteger)screenId;
 - (id)rect;
 - (id)visibleRect;

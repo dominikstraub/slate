@@ -33,10 +33,10 @@
 }
 
 - (void)testRunCommand {
-  NSTask *task = [ShellUtils run:@"/bin/ls" args:[NSArray arrayWithObject:@"-al"] wait:YES path:nil];
+  NSTask *task = [ShellUtils run:@"/bin/ls" args:[NSArray arrayWithObject:@"-al"] wait:YES path:nil error:NULL];
   XCTAssertFalse([task isRunning], @"Task should no longer be running");
   XCTAssertEqual([task terminationStatus], 0, @"Status should be 0");
-  task = [ShellUtils run:@"/usr/bin/find" args:[NSArray arrayWithObjects:@"/", @"-name", @"\"hello\"", nil] wait:NO path:@"/usr"];
+  task = [ShellUtils run:@"/usr/bin/find" args:[NSArray arrayWithObjects:@"/", @"-name", @"\"hello\"", nil] wait:NO path:@"/usr" error:NULL];
   XCTAssertTrue([task isRunning], @"Task should still be running");
   XCTAssertTrue([[task currentDirectoryPath] isEqualToString:@"/usr"], @"current path should be /usr");
   [task terminate];
@@ -45,11 +45,13 @@
   XCTAssertEqual([task terminationStatus], 15, @"Status should be 15");
 }
 
-// run:args:wait:path: must return nil (not a non-nil task) when the command cannot
+// run:args:wait:path:error: must return nil (not a non-nil task) when the command cannot
 // launch, so ShellOperation reports real failure instead of success.
 - (void)testRunArgsReturnsNilOnLaunchFailure {
-  NSTask *task = [ShellUtils run:@"/nonexistent/bogus-binary-xyz" args:[NSArray array] wait:NO path:nil];
+  NSError *error = nil;
+  NSTask *task = [ShellUtils run:@"/nonexistent/bogus-binary-xyz" args:[NSArray array] wait:NO path:nil error:&error];
   XCTAssertNil(task, @"a command that cannot launch should return nil, not a non-nil task");
+  XCTAssertNotNil(error);
 }
 
 - (void)testRunWithQuotedArgs {
@@ -60,21 +62,22 @@
   XCTAssertEqual(found, 1, @"Result should include all strings");
 }
 
-// run:args:wait:path: drains its (undrained) stdout/stderr pipe before waitUntilExit, so a wait:YES
-// command emitting more than the ~64KB pipe buffer must NOT deadlock. Run on a background queue
+// Output larger than the ~64KB pipe buffer must not deadlock a wait:YES command. Run on a background queue
 // behind an expectation so a regression fails fast (timeout) instead of wedging the whole suite.
 - (void)testRunWaitDoesNotDeadlockOnLargeOutput {
   XCTestExpectation *done = [self expectationWithDescription:@"shell command returns"];
   __block NSTask *task = nil;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
     task = [ShellUtils run:@"/bin/sh"
-                      args:[NSArray arrayWithObjects:@"-c", @"yes aaaaaaaaaa | head -n 20000", nil] // ~220KB > 64KB pipe buffer
-                      wait:YES path:nil];
+                      args:[NSArray arrayWithObjects:@"-c", @"yes aaaaaaaaaa | head -n 20000", nil]  // ~220KB > 64KB pipe buffer
+                      wait:YES
+                      path:nil
+                     error:NULL];
     [done fulfill];
   });
   [self waitForExpectationsWithTimeout:10 handler:nil]; // a deadlock regression fails here, fast
   XCTAssertNotNil(task, @"task should be returned, not deadlocked");
-  XCTAssertFalse([task isRunning], @"wait:YES with large output must drain and return, not deadlock");
+  XCTAssertFalse([task isRunning], @"wait:YES with large output must return, not deadlock");
 }
 
 @end

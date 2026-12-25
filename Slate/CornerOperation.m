@@ -77,15 +77,16 @@
       dim = [[style componentsSeparatedByString:COLON] objectAtIndex:1];
     }
   }
-  // The corner math below splits dim on ';' and indexes [0] and [1]; a malformed
-  // resize expression without a ';' would crash, so fall back to the default.
-  if ([[dim componentsSeparatedByString:SEMICOLON] count] < 2) {
-    SlateLogger(@"ERROR: Invalid corner resize expression '%@' in '%@'", dim, cornerOperation);
-    dim = @"windowSizeX;windowSizeY";
+  // The same separators as in MoveOperation, which gets dim too.
+  NSArray *dimTokens = [dim componentsSeparatedByString:SEMICOLON];
+  if ([dimTokens count] != 2) dimTokens = [dim componentsSeparatedByString:COMMA];
+  if ([dimTokens count] != 2) {
+    SlateLogger(@"ERROR: Invalid Parameters '%@'", cornerOperation);
+    @throw([NSException exceptionWithName:@"Invalid Parameters" reason:[NSString stringWithFormat:@"Invalid Parameters in '%@'. The resize style requires the following format: 'resize:x-expression;y-expression'", cornerOperation] userInfo:nil]);
   }
 
-  NSString *dimX = [[dim componentsSeparatedByString:SEMICOLON] objectAtIndex:0];
-  NSString *dimY = [[dim componentsSeparatedByString:SEMICOLON] objectAtIndex:1];
+  NSString *dimX = [dimTokens objectAtIndex:0];
+  NSString *dimY = [dimTokens objectAtIndex:1];
   // Keep the parenthesization in sync with -afterEvalOptions above: wrap the
   // inserted dimension expression in (...) so a top-level +/- expression keeps
   // its precedence (e.g. resize:screenSizeX-100;... must subtract the whole

@@ -50,7 +50,7 @@ On macOS 27.3 and later, click **+**, choose Slate, click **Override System Prot
 * **All deprecated APIs replaced** — modern AppKit constants, `NSRunningApplication` for process management, `SMAppService` for login items, `AXIsProcessTrustedWithOptions` for accessibility checks
 * **Removed private API usage** — no longer uses `CGSMainConnectionID`/`CGSEventIsAppUnresponsive`
 * **Hardened runtime enabled** with proper entitlements for code signing and notarization
-* All 43 unit tests passing
+* All 58 unit tests passing
 
 ## Summary of Features
 
