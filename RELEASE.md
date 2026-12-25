@@ -1,14 +1,14 @@
 # Release Process
 
-`<VERSION>` is the full three-part version, e.g. `1.4.0`. The tag must be exactly `v` plus the cask's `version`, because the cask builds its download URL from it. Xcode's `MARKETING_VERSION` may use the short form (`1.4`); don't copy that into the tag.
+`<VERSION>` is the three-part version, e.g. `1.5.0`. It must be the same in Xcode's `MARKETING_VERSION`, in the cask, and in the tag after the `v`. The update check only recognizes tags in exactly this form, and the cask builds its download URL from it.
 
 ## 1. Prepare the version
 
-Bump `MARKETING_VERSION` (and `CURRENT_PROJECT_VERSION` if needed) in the Xcode build settings and add the release to `CHANGELOG.md`. Commit and push both before publishing, so the tag points at this commit.
+Set `MARKETING_VERSION`, raise `CURRENT_PROJECT_VERSION` by one in the Xcode build settings, and add the release to `CHANGELOG.md`. A running Slate only notices that it was replaced if the build number changed. Commit and push before publishing, so the tag points at this commit.
 
 ## 2. Archive in Xcode
 
-Product > Archive
+Select the `Slate` scheme (not `Slate-ASan`), then Product > Archive
 
 ## 3. Distribute and notarize
 
@@ -19,17 +19,30 @@ Wait for "Ready to Distribute"
 
 In Organizer: select archive > Export Notarized App
 
-`Slate.app` must end up directly in the repo root; run steps 5–8 from there.
+`Slate.app` must end up directly in the repo root; run steps 5–9 from there.
 
-## 5. Staple the ticket to the app
+## 5. Check the certificate and staple the ticket
 
 ```bash
+APP="$PWD/Slate.app"
+(cd "$(mktemp -d)" && codesign -d --extract-certificates "$APP" && openssl x509 -inform DER -in codesign0 -noout -issuer -enddate)
 xcrun stapler staple ./Slate.app
 xcrun stapler validate ./Slate.app
 spctl -a -vv -t execute ./Slate.app
 ```
 
-## 6. Create DMG
+The issuer should show `OU=G2`. The old authority, `OU=Apple Certification Authority`, only works until 1 February 2027. If it still shows up after that, or if the certificate expires soon, see [Replacing the certificate](#replacing-the-certificate). Releases that are already signed and notarized keep working after their certificate expires.
+
+## 6. Try the exported app
+
+Debug builds don't check for updates, so this is the first run of the real thing. Quit the installed Slate and open `./Slate.app`:
+
+- Hotkeys work without granting the permission again.
+- `defaults read com.slate.Slate lastUpdateCheck` shows the current time in UTC, and `defaults read com.slate.Slate latestVersion` shows the latest published version. If the last check was less than a day ago, run `defaults delete com.slate.Slate lastUpdateCheck` before you open the app.
+
+Quit it again afterwards.
+
+## 7. Create DMG
 
 ```bash
 mkdir -p ./dmg
@@ -39,20 +52,37 @@ hdiutil create -volname "Slate" -srcfolder ./dmg -ov -format UDZO Slate.dmg
 rm -rf ./dmg
 ```
 
-## 7. Create GitHub release
-
-`HEAD` must be the archived commit; otherwise pass that commit's full SHA. Without `--target`, `gh` tags the latest commit on the default branch.
-
-```bash
-gh release create v<VERSION> Slate.dmg --target "$(git rev-parse HEAD)" --title "Slate <VERSION>" --notes "release notes here"
-```
-
-## 8. Get hash for Homebrew
+## 8. Prepare the Homebrew cask
 
 ```bash
 shasum -a 256 Slate.dmg
 ```
 
-## 9. Update Homebrew tap
+Update `Casks/slate.rb` in the `homebrew-tap` repo with the new version and SHA256. Don't push it yet: the download doesn't exist until step 9.
 
-Update `Casks/slate.rb` in the `homebrew-tap` repo with the new version and SHA256, then commit and push.
+## 9. Create GitHub release
+
+`HEAD` must be the archived commit; otherwise pass that commit's full SHA. Without `--target`, `gh` tags the latest commit on the default branch.
+
+```bash
+gh release create v<VERSION> Slate.dmg --target "$(git rev-parse HEAD)" --title "Slate <VERSION>" --notes "release notes here"
+gh release verify v<VERSION>
+```
+
+- Slate's update hint opens this page, so the notes should include `brew update && brew upgrade --cask dominikstraub/tap/slate`.
+- Releases are immutable: a published DMG can't be replaced and its tag can't be reused. A broken release needs a new version. `gh release verify` fails if immutability is turned off in the repo settings.
+
+## 10. Publish the cask and the wiki
+
+Commit and push `homebrew-tap` right away, because Slate now shows the update. Push wiki changes for this version now too, not earlier.
+
+## Replacing the certificate
+
+Without a local Developer ID certificate, Xcode signs with one that Apple manages and renews. If that one still comes from the old authority, or to use your own, the Account Holder creates one:
+
+1. Keychain Access > Certificate Assistant > Request a Certificate From a Certificate Authority > Saved to disk.
+2. [Certificates](https://developer.apple.com/account/resources/certificates/list) > + > Developer ID Application > G2 Sub-CA. Upload the request, download the certificate and double-click it.
+3. Export it from Keychain Access with its private key as `.p12` and keep that off this Mac. Don't revoke the old certificate.
+4. Distribute and notarize the archive again. If Xcode still uses the old certificate, choose Distribute App > Custom > Direct Distribution and sign manually.
+
+G2 certificates are valid for one year. Users keep the Accessibility permission as long as the team and the bundle ID stay the same.

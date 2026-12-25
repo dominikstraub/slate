@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
+- Slate checks GitHub once a day for a new release and shows it at the top of its menu. It never downloads or installs anything. Set `checkForUpdates` to `false` to turn the check off
+- The menu offers a relaunch if Slate was updated while it was running
 - Support for the redesigned Accessibility permission in macOS 27.3:
   - The permission alert names the right System Settings pane, opens it, and relaunches Slate once it has access. macOS 27.3 no longer shows a prompt of its own
   - Slate warns at launch if it may only control chosen apps, which macOS reports as permission granted. The warning can be turned off

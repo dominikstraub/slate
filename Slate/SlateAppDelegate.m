@@ -32,6 +32,7 @@
 #import "SwitchOperation.h"
 #import "RunningApplications.h"
 #import "GridOperation.h"
+#import "UpdateChecker.h"
 #import <ServiceManagement/ServiceManagement.h>
 
 @implementation SlateAppDelegate
@@ -72,6 +73,10 @@ static NSString *const SUPPRESS_LIMITED_ACCESS_ALERT = @"suppressLimitedAccessAl
   [task setArguments:@[@"-n", @"-a", appPath]];
   [task launchAndReturnError:nil];
   [NSApp terminate:self];
+}
+
+- (IBAction)openReleasePage {
+  [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:LATEST_RELEASE_URL]];
 }
 
 - (IBAction)currentWindowInfo {
@@ -461,6 +466,8 @@ OSStatus OnModifiersChangedEvent(EventHandlerCallRef nextHandler, EventRef theEv
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)aNotification {
+  [self startUpdateChecks];
+
   if (cmdTabBinding >= 0 || cmdShiftTabBinding >= 0) {
     keyDownEventTap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, 0, CGEventMaskBit(kCGEventKeyDown), EatAppSwitcherCallback, (__bridge void *)self);
     if (keyDownEventTap != NULL) {
@@ -482,6 +489,16 @@ OSStatus OnModifiersChangedEvent(EventHandlerCallRef nextHandler, EventRef theEv
       SlateLogger(@"ERROR: Could not create CMD+Tab key-up event tap (is Accessibility trusted?)");
     }
   }
+}
+
+- (void)startUpdateChecks {
+  SlateConfig *config = [SlateConfig getInstance];
+  // The menu is the only place that shows an update.
+  if (![config getBoolConfig:CHECK_FOR_UPDATES] || [config getBoolConfig:MENU_BAR_ICON_HIDDEN]) return;
+  updateChecker = [[UpdateChecker alloc] initWithDefaults:[NSUserDefaults standardUserDefaults]];
+#ifndef DEBUG
+  [updateChecker start];
+#endif
 }
 
 - (void)setLaunchOnLoginItemStatus {
@@ -606,6 +623,14 @@ OSStatus OnModifiersChangedEvent(EventHandlerCallRef nextHandler, EventRef theEv
   NSMenuItem *aboutItem = [statusMenu insertItemWithTitle:@"About Slate" action:@selector(aboutWindow) keyEquivalent:@"" atIndex:0];
   [aboutItem setTarget:self];
 
+  updateSeparator = [NSMenuItem separatorItem];
+  [updateSeparator setHidden:YES];
+  [statusMenu insertItem:updateSeparator atIndex:0];
+  updateItem = [statusMenu insertItemWithTitle:@"" action:NULL keyEquivalent:@"" atIndex:0];
+  [updateItem setTarget:self];
+  [updateItem setHidden:YES];
+  [statusMenu setDelegate:self];
+
   //NSMenuItem *configInfoItem = [statusMenu insertItemWithTitle:@"Configuration Helper" action:@selector(configurationHelper) keyEquivalent:@"" atIndex:2];
   //[configInfoItem setTarget:self];
 
@@ -635,6 +660,24 @@ OSStatus OnModifiersChangedEvent(EventHandlerCallRef nextHandler, EventRef theEv
   if ([rapps count] > 0) [AccessibilityWrapper focusMainWindow:[rapps objectAtIndex:0]];
 
   selfRef = self;
+}
+
++ (NSString *)updateItemTitleForReplacedBundle:(BOOL)replaced update:(NSString *)version {
+  if (replaced) return @"Relaunch to Finish Update";
+  return version == nil ? nil : [NSString stringWithFormat:@"Update Available: %@…", version];
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+  NSBundle *bundle = [NSBundle mainBundle];
+  // After Homebrew replaced the bundle, macOS may refuse this process access to newly launched apps.
+  BOOL replaced = [UpdateChecker isBuild:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"] replacedInBundle:[bundle bundleURL]];
+  NSString *update = [updateChecker updateForVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]];
+  NSString *title = [SlateAppDelegate updateItemTitleForReplacedBundle:replaced update:update];
+  [updateItem setHidden:title == nil];
+  [updateSeparator setHidden:title == nil];
+  if (title == nil) return;
+  [updateItem setTitle:title];
+  [updateItem setAction:replaced ? @selector(relaunch) : @selector(openReleasePage)];
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem {

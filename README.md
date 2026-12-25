@@ -29,6 +29,8 @@ brew upgrade --cask dominikstraub/tap/slate
 
 Alternatively, download the latest DMG from the [Releases](../../releases) page, open it, and drag Slate to your Applications folder.
 
+Once a day, Slate checks GitHub for a new release and shows it at the top of its menu. It never downloads or installs anything. The request contains no information about you or your Mac, but GitHub sees your IP address, as with any website. To turn the check off, add `config checkForUpdates false` to `~/.slate` or `slate.config("checkForUpdates", false);` to `~/.slate.js`.
+
 Slate needs permission to control the windows of other apps. On first launch it tells you what to do and opens the right pane in System Settings > Privacy & Security:
 
 | macOS | Pane |
@@ -50,7 +52,7 @@ On macOS 27.3 and later, click **+**, choose Slate, click **Override System Prot
 * **All deprecated APIs replaced** — modern AppKit constants, `NSRunningApplication` for process management, `SMAppService` for login items, `AXIsProcessTrustedWithOptions` for accessibility checks
 * **Removed private API usage** — no longer uses `CGSMainConnectionID`/`CGSEventIsAppUnresponsive`
 * **Hardened runtime enabled** with proper entitlements for code signing and notarization
-* All 58 unit tests passing
+* All 65 unit tests passing
 
 ## Summary of Features
 

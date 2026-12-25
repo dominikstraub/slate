@@ -48,6 +48,10 @@ $ brew update
 $ brew upgrade dominikstraub/tap/slate
 ```
 
+## Updates ##
+
+Slate checks GitHub once a day and shows a new release at the top of its menu, unless you turn that off with [`checkForUpdates`](directive-config.md#checkForUpdates). If the menu says **Relaunch to Finish Update**, the new version is installed but the old one is still running.
+
 ## Manual Install ##
 
 Download the latest DMG from the [Releases](https://github.com/dominikstraub/slate/releases/latest) page, open it, and drag Slate to your Applications folder.

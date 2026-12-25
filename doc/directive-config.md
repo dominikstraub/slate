@@ -65,6 +65,11 @@ The following descriptions are for the JavaScript configs. If you are using the 
 - **default:** `false`
 - If `true`, Slate will not show its icon in the macOS menu bar.
 
+#### <a name="checkForUpdates"/>`checkForUpdates` ####
+- **type:** Boolean
+- **default:** `true`
+- If `true`, Slate looks for a new release on GitHub once a day and shows it at the top of its menu. It never downloads or installs anything. Slate doesn't check while `menuBarIconHidden` is `true`.
+
 #### <a name="jsReceiveMoveEvent"/>`jsReceiveMoveEvent` ####
 - **type:** Boolean
 - **default:** `false`

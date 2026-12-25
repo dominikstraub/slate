@@ -29,12 +29,16 @@
 @class HintOperation;
 @class Binding;
 @class GridOperation;
+@class UpdateChecker;
 
-@interface SlateAppDelegate : NSObject <NSApplicationDelegate, NSMenuItemValidation> {
-@private
+@interface SlateAppDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation> {
+ @private
   IBOutlet NSMenu *statusMenu;
   NSMenuItem *activateSnapshotItem;
   NSMenuItem *launchOnLoginItem;
+  NSMenuItem *updateItem;
+  NSMenuItem *updateSeparator;
+  UpdateChecker *updateChecker;
   IBOutlet NSWindow *windowInfo;
   IBOutlet NSWindow *configHelper;
   IBOutlet NSTextView *configHelperTextView;
@@ -74,9 +78,11 @@
 
 + (NSString *)accessibilityPaneNameForVersion:(NSOperatingSystemVersion)version;
 + (NSAlert *)alertForAccessibilityAccess:(AccessibilityAccess)access;
++ (NSString *)updateItemTitleForReplacedBundle:(BOOL)replaced update:(NSString *)version;
 
 - (IBAction)updateLaunchState;
 - (IBAction)relaunch;
+- (IBAction)openReleasePage;
 - (IBAction)currentWindowInfo;
 - (IBAction)configurationHelper;
 - (IBAction)aboutWindow;
