@@ -58,7 +58,7 @@ rm -rf ./dmg
 shasum -a 256 Slate.dmg
 ```
 
-Update `Casks/slate.rb` in the `homebrew-tap` repo with the new version and SHA256. Don't push it yet: the download doesn't exist until step 9.
+Update `Casks/slate.rb` in the `homebrew-tap` repo with the new version and SHA256, and run `brew style Casks/slate.rb` there. Don't push it yet: the download doesn't exist until step 9.
 
 ## 9. Create GitHub release
 
@@ -75,6 +75,19 @@ gh release verify v<VERSION>
 ## 10. Publish the cask and the wiki
 
 Commit and push `homebrew-tap` right away, because Slate now shows the update. Push wiki changes for this version now too, not earlier.
+
+Then update the installed Slate. If Slate launches at login, macOS switched that to the exported app when you tried it out in step 6, so switch it back:
+
+1. Move `Slate.app` from the repo root to the Trash.
+2. Run `brew update && brew upgrade --cask dominikstraub/tap/slate`.
+3. Open `/Applications/Slate.app`.
+4. Check which copy launches at login:
+
+   ```bash
+   osascript -e 'tell application "System Events" to get path of every login item whose name is "Slate"'
+   ```
+
+   This should print `/Applications/Slate.app`. If it prints a different path, turn "Launch Slate on Login" off and on. No output means the option is off.
 
 ## Replacing the certificate
 
