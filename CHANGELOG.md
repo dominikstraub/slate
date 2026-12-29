@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Changes to the Accessibility permission while Slate is running:
+  - Before macOS 27.3, removing the permission could block all keyboard and mouse input if CMD+Tab or CMD+Shift+Tab was bound. Slate now stops intercepting keys as soon as it loses the permission
+  - Slate notices when its permission changes. It relaunches as soon as it gets more access, also if the launch warning is turned off
+  - If you allow Slate to control another app, its window events work without a relaunch
+- Slate explains why a hotkey fails:
+  - A hotkey in an app that Slate may not control beeps, and the second time an alert explains why. Without any permission, hotkeys beep instead of doing nothing
+  - JavaScript functions with a parameter for the window also beep if they check for a missing window
+  - After an update, Slate offers to relaunch if macOS refuses the old version, or if CMD+Tab is bound
+  - The menu shows if Slate has no access, may only control chosen apps, or may not control the current app
+  - The permission alert says what Slate uses the access for
+- With access to chosen apps only:
+  - Slate no longer makes macOS ask for access to apps in the background, only when you use a hotkey in an app set to "Ask First"
+  - The JavaScript event `appOpened` also fires for the other apps
+- Without any permission, `snapshot` no longer replaces a saved snapshot with an empty one, and `activate-snapshot` with `delete` keeps it
+- A held key no longer repeats a binding that ended with an error
+
 ## 1.5.0
 
 - Slate checks GitHub once a day for a new release and shows it at the top of its menu. It never downloads or installs anything. Set `checkForUpdates` to `false` to turn the check off

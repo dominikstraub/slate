@@ -46,7 +46,9 @@
 + (NSNumber *)keyCodeForString:(NSString *)str;
 - (id)initWithString:(NSString *)binding;
 - (id)initWithKeystroke:(NSString*)keystroke operation:(Operation*)op_ repeat:(BOOL)repeat_;
-- (BOOL)doOperation;
+// Returns NO if a held key must not repeat this binding. That isn't every failure: `nudge` also fails if only
+// its resize step does.
+- (BOOL)doOperationAsRepeat:(BOOL)isRepeat;
 + (BOOL)isMissingWindowError:(NSException *)ex;
 - (NSString *)modalHashKey;
 + (NSArray *)modalHashKeyToKeyAndModifiers:(NSString *)modalHashKey;

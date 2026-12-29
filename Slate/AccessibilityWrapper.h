@@ -42,6 +42,12 @@ typedef NS_ENUM(NSInteger, AccessibilityAccess) {
 
 + (AccessibilityAccess)accessWithPrompt:(BOOL)prompt;
 + (BOOL)isAppRefused:(NSRunningApplication *)app;
++ (void)forgetTrustedApps;
++ (BOOL)focusedWindowWasRefused;
++ (void)forgetRefusedWindow;
++ (NSRunningApplication *)appUnderPoint:(NSPoint)point;
++ (void)askForAccessToApp:(NSRunningApplication *)app;
++ (BOOL)canFilterEvents;
 + (NSPoint)getTopLeftForWindow:(AXUIElementRef)window;
 - (NSPoint)getCurrentTopLeft;
 + (NSSize)getSizeForWindow:(AXUIElementRef)window;

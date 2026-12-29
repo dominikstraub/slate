@@ -38,6 +38,7 @@
 #import "SlateAppDelegate.h"
 #import "SlateConfig.h"
 #import "HintOperation.h"
+#import "JSOperation.h"
 #import "RunningApplications.h"
 #import "ScreenState.h"
 #import "ScreenWrapper.h"
@@ -64,6 +65,22 @@ static NSString *exceptionReasonFrom(void (^block)(void)) {
 
 @interface RunningApplications (Tested)
 - (void)bringAppToFront:(NSRunningApplication *)app;
+@end
+
+@interface RunningApplications (Tests)
+- (void)applicationLaunched:(id)notification;
+@end
+
+@interface FailingOperation : Operation
+@end
+
+@implementation FailingOperation
+- (BOOL)doOperation {
+  return NO;
+}
+- (BOOL)testOperation {
+  return YES;
+}
 @end
 
 @interface TestRegressions : XCTestCase
@@ -208,6 +225,119 @@ static NSString *exceptionReasonFrom(void (^block)(void)) {
   XCTAssertNotEqualObjects([none informativeText], [chosen informativeText]);
   XCTAssertFalse([none showsSuppressionButton], @"missing access must always warn");
   XCTAssertTrue([chosen showsSuppressionButton], @"a limited grant can be deliberate");
+}
+
+- (void)testAccessProblemAlerts {
+  NSAlert *refused = [SlateAppDelegate alertForRefusedApp:@"Safari"];
+  XCTAssertEqualObjects([[refused buttons] valueForKey:@"title"], (@[ @"Open System Settings", @"Cancel" ]), @"button order drives the response handling");
+  XCTAssertTrue([[refused messageText] containsString:@"Safari"]);
+  XCTAssertTrue([refused showsSuppressionButton]);
+  NSAlert *replaced = [SlateAppDelegate alertForReplacedApp];
+  XCTAssertEqualObjects([[replaced buttons] valueForKey:@"title"], (@[ @"Relaunch", @"Later" ]), @"button order drives the response handling");
+}
+
+- (void)testAccessItemTitle {
+  XCTAssertNil([SlateAppDelegate accessItemTitleForAccess:AccessibilityAccessAllApps refusedApp:nil]);
+  NSString *none = [SlateAppDelegate accessItemTitleForAccess:AccessibilityAccessNone refusedApp:nil];
+  NSString *chosen = [SlateAppDelegate accessItemTitleForAccess:AccessibilityAccessChosenApps refusedApp:nil];
+  NSString *refused = [SlateAppDelegate accessItemTitleForAccess:AccessibilityAccessChosenApps refusedApp:@"Safari"];
+  XCTAssertNotNil(none);
+  XCTAssertNotNil(chosen);
+  XCTAssertNotEqualObjects(none, chosen);
+  XCTAssertTrue([refused containsString:@"Safari"], @"got: %@", refused);
+}
+
+// Only a refused hotkey may stop a held key from repeating, because `nudge` also fails if just its resize step does.
+- (void)testFailedOperationKeepsRepeating {
+  Binding *binding = [[Binding alloc] initWithKeystroke:@"1:ctrl" operation:[[FailingOperation alloc] init] repeat:YES];
+  BOOL isRefused = [(SlateAppDelegate *)[NSApp delegate] explainFailedHotkey:YES];
+  XCTAssertEqual([binding doOperationAsRepeat:YES], !isRefused);
+  [binding setOp:[JSOperation jsOperationWithFunction:[[JSController getInstance] evaluateRaw:@"(function() {})"]]];
+  XCTAssertTrue([binding doOperationAsRepeat:YES]);
+}
+
+// Without this, `snapshot` would replace the saved snapshot with an empty one, and none of them would explain why nothing happened.
+- (void)testWindowOperationsFailWithoutAccess {
+  XCTSkipIf([AccessibilityWrapper accessWithPrompt:NO] != AccessibilityAccessNone, @"needs a build without the Accessibility permission");
+  SlateConfig *config = [SlateConfig getInstance];
+  [config addSnapshot:[[Snapshot alloc] init] name:@"testNoAccess" saveToDisk:NO isStack:NO stackSize:1];
+  Snapshot *saved = [[[[config snapshots] objectForKey:@"testNoAccess"] snapshots] lastObject];
+  XCTAssertNotNil(saved);
+  XCTAssertFalse([[Operation operationFromString:@"snapshot testNoAccess"] doOperation]);
+  XCTAssertFalse([[Operation operationFromString:@"activate-snapshot testNoAccess delete"] doOperation]);
+  XCTAssertEqual([[[[config snapshots] objectForKey:@"testNoAccess"] snapshots] lastObject], saved, @"must be kept");
+  [config deleteSnapshot:@"testNoAccess" pop:NO];
+  [[JSController getInstance] evaluateRaw:@"slate.layout('testNoAccess', {Finder: {operations: [slate.operation('push', {direction: 'left'})]}})"];
+  XCTAssertFalse([[Operation operationFromString:@"layout testNoAccess"] doOperation]);
+}
+
+// Only then may a failed hotkey be blamed on the permission.
+- (void)testRefusedWindowIsRemembered {
+  [AccessibilityWrapper forgetRefusedWindow];
+  XCTAssertFalse([AccessibilityWrapper focusedWindowWasRefused]);
+  XCTAssertFalse([[Operation operationFromString:@"focus 'No App With This Name'"] doOperation]);
+  XCTAssertFalse([AccessibilityWrapper focusedWindowWasRefused], @"the app isn't running, which has nothing to do with the permission");
+  NSRunningApplication *frontApp = [[NSWorkspace sharedWorkspace] frontmostApplication];
+  if ([AccessibilityWrapper isAppRefused:frontApp]) {
+    (void)[[AccessibilityWrapper alloc] init];
+    XCTAssertTrue([AccessibilityWrapper focusedWindowWasRefused]);
+  }
+  [AccessibilityWrapper forgetRefusedWindow];
+}
+
+- (void)testSlateMayControlItself {
+  XCTAssertFalse([AccessibilityWrapper isAppRefused:[NSRunningApplication currentApplication]]);
+}
+
+- (void)testAppUnderPoint {
+  NSRect screen = [[[NSScreen screens] firstObject] frame];  // its origin is also the origin of the window list, but at the top
+  NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 200, 200) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+  [window setReleasedWhenClosed:NO];
+  [window orderFrontRegardless];
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+  NSRunningApplication *app = [AccessibilityWrapper appUnderPoint:NSMakePoint(400, NSMaxY(screen) - 400)];
+  [window close];
+  XCTAssertEqual([app processIdentifier], getpid());
+  XCTAssertNil([AccessibilityWrapper appUnderPoint:NSMakePoint(-100000, -100000)]);
+}
+
+// Closing that alert instead of the access alert would lose the relaunch.
+- (void)testNewAccessDoesNotCloseAnotherAlert {
+  NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+  [window setReleasedWhenClosed:NO];
+  __block BOOL wasUsed = YES;
+  NSTimer *timer = [NSTimer timerWithTimeInterval:0.1
+                                          repeats:NO
+                                            block:^(NSTimer *_) {
+                                              wasUsed = [(SlateAppDelegate *)[NSApp delegate] accessWasExtended:AccessibilityAccessAllApps];
+                                              [NSApp stopModalWithCode:42];
+                                            }];
+  [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+  XCTAssertEqual([NSApp runModalForWindow:window], 42);
+  [window close];
+  XCTAssertFalse(wasUsed, @"the next check has to report it again");
+}
+
+// A function with the recommended `if (win)` guard ends normally, so nothing else shows that it missed a window.
+- (void)testJSOperationFailsWithoutTheWindowItNeeds {
+  JSController *jsc = [JSController getInstance];
+  BOOL hasWindow = [[[AccessibilityWrapper alloc] init] inited];
+  Operation *needsWindow = [JSOperation jsOperationWithFunction:[jsc evaluateRaw:@"(function(win) { if (win) { win.title(); } })"]];
+  Operation *needsNone = [JSOperation jsOperationWithFunction:[jsc evaluateRaw:@"(function() {})"]];
+  XCTAssertEqual([needsWindow doOperation], hasWindow);
+  XCTAssertTrue([needsNone doOperation]);
+}
+
+// Without the permission, the app's window events can't be observed, but its launch can.
+- (void)testAppOpenedDoesNotNeedAccess {
+  JSController *jsc = [JSController getInstance];
+  [jsc evaluateRaw:@"var openedApp = null; slate.on('appOpened', function(event, app) { openedApp = app.bundleIdentifier(); });"];
+  NSRunningApplication *finder = [[NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.finder"] firstObject];
+  XCTAssertNotNil(finder);
+  [[RunningApplications getInstance] applicationLaunched:[NSNotification notificationWithName:NSWorkspaceDidLaunchApplicationNotification
+                                                                                       object:nil
+                                                                                     userInfo:@{NSWorkspaceApplicationKey : finder}]];
+  XCTAssertEqualObjects([[jsc evaluateRaw:@"openedApp"] toString], @"com.apple.finder");
 }
 
 - (void)testAccessibilityPaneName {

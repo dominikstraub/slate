@@ -71,6 +71,7 @@
 
 - (BOOL)doOperationWithAccessibilityWrapper:(AccessibilityWrapper *)iamnil screenWrapper:(ScreenWrapper *)iamalsonil {
   [self evalOptionsWithAccessibilityWrapper:iamnil screenWrapper:iamalsonil];
+  if ([AccessibilityWrapper accessWithPrompt:NO] == AccessibilityAccessNone) return NO;  // an empty snapshot would replace the saved one
   Snapshot *snapshot = [[Snapshot alloc] init];
   for (NSRunningApplication *app in [RunningApplications getInstance]) {
     NSString *appName = [app localizedName];

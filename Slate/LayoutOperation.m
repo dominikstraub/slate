@@ -59,7 +59,8 @@
 // Note that the AccessibilityWrapper is never used because layouts use multiple applications
 - (BOOL)doOperationWithAccessibilityWrapper:(AccessibilityWrapper *)iamnil screenWrapper:(ScreenWrapper *)sw {
   [self evalOptionsWithAccessibilityWrapper:iamnil screenWrapper:sw];
-  return [LayoutOperation activateLayout:[self name] screenWrapper:sw];
+  BOOL success = [LayoutOperation activateLayout:[self name] screenWrapper:sw];
+  return success && [AccessibilityWrapper accessWithPrompt:NO] != AccessibilityAccessNone;
 }
 
 - (BOOL)testOperation:(Operation *)op {

@@ -96,6 +96,7 @@
 }
 
 + (BOOL)activateSnapshot:(NSString *)name remove:(BOOL)del {
+  if ([AccessibilityWrapper accessWithPrompt:NO] == AccessibilityAccessNone) return NO;  // keeps the snapshot, even with `delete`
   Snapshot *snapshot = [[SlateConfig getInstance] popSnapshot:name remove:del];
   if (snapshot == nil) return YES;
   for (NSRunningApplication *app in [RunningApplications getInstance]) {

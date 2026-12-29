@@ -1,6 +1,6 @@
 # Allowed Keys #
 
-**Note:** If you bind anything to cmd-tab or cmd-shift-tab, Slate will completely disable the default macOS Application Switcher!
+**Note:** If you bind anything to cmd-tab or cmd-shift-tab, Slate will completely disable the default macOS Application Switcher! This only works if Slate may [control all apps](installation.md#permissions).
 
 * Letters
     * `a`

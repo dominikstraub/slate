@@ -126,6 +126,9 @@ static AXObserverRef createWindowObserver(AXUIElementRef element, RunningApplica
 }
 
 static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStringRef notification, void *refcon) {
+  // Observers can outlive the access to their app.
+  pid_t pid = [AccessibilityWrapper processIdentifierOfUIElement:element];
+  if ([AccessibilityWrapper isAppRefused:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]) return;
   SlateLogger(@">>> %@ for %@", notification, [AccessibilityWrapper getRole:element]);
   if (![AccessibilityWrapper isWindow:element]) return;
   // A new title or focus can belong to a window that isn't tracked yet, for example because it was on another Space.
@@ -141,6 +144,7 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
     appNameToApp = [NSMutableDictionary dictionary];
     trackedWindows = [NSMutableArray array];
     pidToObserver = [NSMutableDictionary dictionary];
+    refusedPids = [NSMutableSet set];
     SlateLogger(@"------------------ Checking Running Applications ------------------");
     NSArray *appsArr = [[NSWorkspace sharedWorkspace] runningApplications];
     NSRunningApplication *currentApp = [NSRunningApplication currentApplication];
@@ -154,25 +158,7 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
         if ([self isCurrentApplication:app]) {
           currentApp = app;
         }
-        AXError err;
-        AXUIElementRef sendingApp = AXUIElementCreateApplication([app processIdentifier]);
-        AXObserverRef observer;
-        err = AXObserverCreate([app processIdentifier], windowCallback, &observer);
-        if (err == kAXErrorSuccess) { // observer is uninitialized on failure; don't use it
-          AXObserverAddNotification(observer, sendingApp, kAXWindowCreatedNotification, (__bridge void *)self);
-          AXObserverAddNotification(observer, sendingApp, kAXFocusedWindowChangedNotification, (__bridge void *)self);
-          err = AXObserverAddNotification(observer, sendingApp, kAXTitleChangedNotification, (__bridge void *)self);
-          if (err != kAXErrorSuccess) {
-            AXObserverRemoveNotification(observer, sendingApp, kAXWindowCreatedNotification);
-            AXObserverRemoveNotification(observer, sendingApp, kAXFocusedWindowChangedNotification);
-            AXObserverRemoveNotification(observer, sendingApp, kAXTitleChangedNotification);
-            CFRelease(observer);
-          } else {
-            CFRunLoopAddSource ([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
-            [pidToObserver setObject:[NSValue valueWithPointer:observer] forKey:[NSNumber numberWithInteger:[app processIdentifier]]];
-          }
-        }
-        CFRelease(sendingApp);
+        [self observeApp:app];
       }
     }
     SlateLogger(@"CURRENT APP = '%@'", [currentApp localizedName]);
@@ -186,6 +172,74 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
     [[[NSWorkspace sharedWorkspace] notificationCenter] addObserver:self selector:@selector(applicationActivated:) name:NSWorkspaceDidActivateApplicationNotification object:nil];
   }
   return self;
+}
+
+static void releaseAppObserver(AXObserverRef observer, pid_t pid) {
+  AXUIElementRef appRef = AXUIElementCreateApplication(pid);
+  AXObserverRemoveNotification(observer, appRef, kAXWindowCreatedNotification);
+  AXObserverRemoveNotification(observer, appRef, kAXFocusedWindowChangedNotification);
+  AXObserverRemoveNotification(observer, appRef, kAXTitleChangedNotification);
+  CFRelease(appRef);
+  CFRelease(observer);
+}
+
+// Skips an app that Slate isn't allowed to control, because every request to it can make macOS ask for access.
+- (void)observeApp:(NSRunningApplication *)app {
+  NSNumber *pid = [NSNumber numberWithInteger:[app processIdentifier]];
+  [self stopObservingPid:pid];
+  if ([AccessibilityWrapper isAppRefused:app]) {
+    [refusedPids addObject:pid];
+    return;
+  }
+  AXObserverRef observer;
+  if (AXObserverCreate([app processIdentifier], windowCallback, &observer) != kAXErrorSuccess) return;  // `observer` is uninitialized
+  AXUIElementRef appRef = AXUIElementCreateApplication([app processIdentifier]);
+  // If the app doesn't respond, each request blocks Slate for seconds, so stop after the first.
+  if (AXObserverAddNotification(observer, appRef, kAXTitleChangedNotification, (__bridge void *)self) != kAXErrorSuccess) {
+    CFRelease(appRef);
+    CFRelease(observer);
+    return;
+  }
+  AXObserverAddNotification(observer, appRef, kAXWindowCreatedNotification, (__bridge void *)self);
+  AXObserverAddNotification(observer, appRef, kAXFocusedWindowChangedNotification, (__bridge void *)self);
+  CFRelease(appRef);
+  CFRunLoopAddSource([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
+  [pidToObserver setObject:[NSValue valueWithPointer:observer] forKey:pid];
+}
+
+- (void)stopObservingPid:(NSNumber *)pid {
+  [refusedPids removeObject:pid];
+  AXObserverRef observer = [[pidToObserver objectForKey:pid] pointerValue];
+  if (observer == NULL) return;
+  CFRunLoopRemoveSource([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
+  releaseAppObserver(observer, [pid intValue]);
+  [pidToObserver removeObjectForKey:pid];
+}
+
+- (void)stopTrackingWindowsOfApp:(NSRunningApplication *)app {
+  for (TrackedWindow *window in [trackedWindows copy]) {
+    if ([[window app] isEqual:app]) [self stopTracking:window];
+  }
+}
+
+// A refusal only gets remembered: macOS can briefly deny access that exists. Once the app is allowed, everything is set
+// up again, since observers from before the refusal may not work anymore.
+- (void)updateRefusedApp:(NSRunningApplication *)app {
+  if ([AccessibilityWrapper accessWithPrompt:NO] == AccessibilityAccessNone) return;  // brief, or Slate relaunches later
+  NSNumber *pid = [NSNumber numberWithInteger:[app processIdentifier]];
+  if ([AccessibilityWrapper isAppRefused:app]) {
+    [refusedPids addObject:pid];
+  } else if ([refusedPids containsObject:pid]) {
+    SlateLogger(@"Allowed to control '%@' now", [app localizedName]);
+    [self stopTrackingWindowsOfApp:app];
+    [self observeApp:app];
+    if ([pidToObserver objectForKey:pid] == nil) [refusedPids addObject:pid];  // tries again next time, the app may be busy
+    [self trackWindowsOfApp:app];
+  }
+}
+
+- (void)updateRefusedApps {
+  for (NSRunningApplication *app in [apps copy]) [self updateRefusedApp:app];
 }
 
 - (NSRunningApplication *)currentApplication {
@@ -286,6 +340,7 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
   [self bringAppToFront:activatedApp];
   // An app whose only window is on another Space doesn't send a focus event for it.
   if ([RunningApplications isAppSelectable:activatedApp]) {
+    [self updateRefusedApp:activatedApp];
     AXUIElementRef focusedWindow = [AccessibilityWrapper focusedWindowInRunningApp:activatedApp];  // +1 owned
     if (focusedWindow != NULL) {
       [self trackTitledWindow:focusedWindow];
@@ -309,38 +364,7 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
   SlateLogger(@"Launched: %@", [notification name]);
   NSRunningApplication *launchedApp = [[notification userInfo] objectForKey:NSWorkspaceApplicationKey];
   if ([[launchedApp localizedName] isEqualToString:@"Slate"]) return;
-  NSNumber *appPID = [NSNumber numberWithInteger:[launchedApp processIdentifier]];
-  // If we somehow already track this PID, release the old app-level observer before
-  // overwriting pidToObserver below (otherwise its run-loop source + ref leak).
-  NSValue *existingObserver = [pidToObserver objectForKey:appPID];
-  if (existingObserver != nil) {
-    AXObserverRef oldObserver = (AXObserverRef)[existingObserver pointerValue];
-    CFRunLoopRemoveSource([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(oldObserver), kCFRunLoopDefaultMode);
-    CFRelease(oldObserver);
-    [pidToObserver removeObjectForKey:appPID];
-  }
-  AXError err;
-  AXUIElementRef sendingApp = AXUIElementCreateApplication([launchedApp processIdentifier]);
-  AXObserverRef observer;
-  err = AXObserverCreate([launchedApp processIdentifier], windowCallback, &observer);
-  if (err != kAXErrorSuccess) {
-    CFRelease(sendingApp);
-    return;
-  }
-  AXObserverAddNotification(observer, sendingApp, kAXWindowCreatedNotification, (__bridge void *)self);
-  AXObserverAddNotification(observer, sendingApp, kAXFocusedWindowChangedNotification, (__bridge void *)self);
-  err = AXObserverAddNotification(observer, sendingApp, kAXTitleChangedNotification, (__bridge void *)self);
-  if (err != kAXErrorSuccess) {
-    AXObserverRemoveNotification(observer, sendingApp, kAXWindowCreatedNotification);
-    AXObserverRemoveNotification(observer, sendingApp, kAXFocusedWindowChangedNotification);
-    AXObserverRemoveNotification(observer, sendingApp, kAXTitleChangedNotification);
-    CFRelease(observer);
-    CFRelease(sendingApp);
-    return;
-  }
-  CFRunLoopAddSource ([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
-  [pidToObserver setObject:[NSValue valueWithPointer:observer] forKey:[NSNumber numberWithInteger:[launchedApp processIdentifier]]];
-  CFRelease(sendingApp);
+  [self observeApp:launchedApp];
   [self trackWindowsOfApp:launchedApp];
   [self bringAppToFront:launchedApp];
   NSString *eventName = prettyifyEventName([notification name]);
@@ -354,22 +378,8 @@ static void windowCallback(AXObserverRef observer, AXUIElementRef element, CFStr
   [apps removeObject:app];
   // An app that restarts itself can already have a new instance under this name.
   if ([[appNameToApp objectForKey:[app localizedName]] isEqual:app]) [appNameToApp removeObjectForKey:[app localizedName]];
-  NSNumber *appPID = [NSNumber numberWithInteger:[app processIdentifier]];
-  NSValue *observerValue = [pidToObserver objectForKey:appPID];
-  if (observerValue) {
-    AXObserverRef observer = [observerValue pointerValue];
-    AXUIElementRef appRef = AXUIElementCreateApplication([app processIdentifier]);
-    AXObserverRemoveNotification(observer, appRef, kAXWindowCreatedNotification);
-    AXObserverRemoveNotification(observer, appRef, kAXFocusedWindowChangedNotification);
-    AXObserverRemoveNotification(observer, appRef, kAXTitleChangedNotification);
-    CFRunLoopRemoveSource([[NSRunLoop currentRunLoop] getCFRunLoop], AXObserverGetRunLoopSource(observer), kCFRunLoopDefaultMode);
-    CFRelease(appRef);
-    CFRelease(observer);
-  }
-  [pidToObserver removeObjectForKey:appPID];
-  for (TrackedWindow *window in [trackedWindows copy]) {
-    if ([[window app] isEqual:app]) [self stopTracking:window];
-  }
+  [self stopObservingPid:[NSNumber numberWithInteger:[app processIdentifier]]];
+  [self stopTrackingWindowsOfApp:app];
   [self bringAppToFront:[self currentApplication]];
   NSString *eventName = prettyifyEventName([notification name]);
   [[JSController getInstance] runCallbacks:eventName

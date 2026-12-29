@@ -18,6 +18,7 @@
 //  You should have received a copy of the GNU General Public License
 //  along with this program.  If not, see http://www.gnu.org/licenses
 
+#import "AccessMonitor.h"
 #import "AccessibilityWrapper.h"
 #import "CarbonCompat.h"
 #import <Cocoa/Cocoa.h>
@@ -31,7 +32,7 @@
 @class GridOperation;
 @class UpdateChecker;
 
-@interface SlateAppDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation> {
+@interface SlateAppDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, AccessMonitorDelegate> {
  @private
   IBOutlet NSMenu *statusMenu;
   NSMenuItem *activateSnapshotItem;
@@ -39,6 +40,10 @@
   NSMenuItem *updateItem;
   NSMenuItem *updateSeparator;
   UpdateChecker *updateChecker;
+  NSMenuItem *accessItem;
+  AccessMonitor *accessMonitor;
+  NSAlert *openAccessAlert;
+  BOOL startupIsDone;
   IBOutlet NSWindow *windowInfo;
   IBOutlet NSWindow *configHelper;
   IBOutlet NSTextView *configHelperTextView;
@@ -78,6 +83,9 @@
 
 + (NSString *)accessibilityPaneNameForVersion:(NSOperatingSystemVersion)version;
 + (NSAlert *)alertForAccessibilityAccess:(AccessibilityAccess)access;
++ (NSAlert *)alertForRefusedApp:(NSString *)appName;
++ (NSAlert *)alertForReplacedApp;
++ (NSString *)accessItemTitleForAccess:(AccessibilityAccess)access refusedApp:(NSString *)appName;
 + (NSString *)updateItemTitleForReplacedBundle:(BOOL)replaced update:(NSString *)version;
 
 - (IBAction)updateLaunchState;
@@ -93,6 +101,7 @@
 - (IBAction)takeSnapshot;
 - (IBAction)activateSnapshot;
 - (OSStatus)timerActivateBinding:(NSTimer *)timer;
+- (BOOL)explainFailedHotkey:(BOOL)isRepeat;
 - (void)resetModalKey;
 - (OSStatus)activateBinding:(EventHotKeyID)hkCom isRepeat:(BOOL)isRepeat;
 - (BOOL)isInLoginItems;

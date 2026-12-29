@@ -24,12 +24,27 @@
 
 static AXUIElementRef systemWideElement = NULL;
 static NSDictionary *unselectableApps = nil;
+// Answers by bundle ID. Each one takes macOS several milliseconds, and hints or layouts need one per app.
+static NSMutableDictionary<NSString *, NSNumber *> *trustedApps = nil;
+static BOOL focusedWindowWasRefused = NO;
 // Seconds. Every AX call blocks the main thread until the app answers, and the default timeout is much longer.
 static const float APP_TIMEOUT = 1.0;
 
-static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
-  NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionTargetBundleIdentifier : (__bridge NSString *)target};
+static BOOL isTrustedForTarget(CFStringRef target, BOOL prompt) API_AVAILABLE(macos(27.3)) {
+  NSDictionary *options = @{
+    (__bridge NSString *)kAXTrustedCheckOptionTargetBundleIdentifier : (__bridge NSString *)target,
+    (__bridge NSString *)kAXTrustedCheckOptionPrompt : @(prompt)
+  };
   return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+}
+
+// The system-wide element reports a refusal as kAXErrorCannotComplete, which an unresponsive app causes too.
+static BOOL isRefusal(AXError err) {
+  return err == kAXErrorAPIDisabled || err == kAXErrorCannotComplete;
+}
+
+static CGEventRef passEventThrough(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
+  return event;
 }
 
 @implementation AccessibilityWrapper
@@ -44,19 +59,59 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
   if (!AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options)) return AccessibilityAccessNone;
   // The plain check already passes when a single app is allowed.
   if (@available(macOS 27.3, *)) {
-    if (!isTrustedForTarget(kAXTrustedCheckTargetAllApplications)) return AccessibilityAccessChosenApps;
+    if (!isTrustedForTarget(kAXTrustedCheckTargetAllApplications, NO)) return AccessibilityAccessChosenApps;
   }
   return AccessibilityAccessAllApps;
 }
 
-// YES if the user limited Slate to chosen apps and this isn't one of them.
+// YES if Slate may not control this app, because it has no access at all or only to other apps.
 + (BOOL)isAppRefused:(NSRunningApplication *)app {
-  if (app == nil || [AccessibilityWrapper accessWithPrompt:NO] != AccessibilityAccessChosenApps) return NO;
+  if (app == nil || [app processIdentifier] == getpid()) return NO;
+  AccessibilityAccess access = [AccessibilityWrapper accessWithPrompt:NO];
+  if (access != AccessibilityAccessChosenApps) return access == AccessibilityAccessNone;
   if (@available(macOS 27.3, *)) {
     NSString *bundleId = [app bundleIdentifier];
-    return bundleId == nil || !isTrustedForTarget((__bridge CFStringRef)bundleId);
+    if (bundleId == nil) return YES;
+    NSNumber *trusted = trustedApps[bundleId];
+    if (trusted == nil) {
+      trusted = @(isTrustedForTarget((__bridge CFStringRef)bundleId, NO));
+      if (trustedApps == nil) trustedApps = [NSMutableDictionary dictionary];
+      trustedApps[bundleId] = trusted;
+    }
+    return ![trusted boolValue];
   }
   return NO;
+}
+
+// The user can change the answers at any time, so AccessMonitor calls this on every check.
++ (void)forgetTrustedApps {
+  [trustedApps removeAllObjects];
+}
+
+// Whether a lookup of the focused window failed because of the permission since the last call of forgetRefusedWindow.
++ (BOOL)focusedWindowWasRefused {
+  return focusedWindowWasRefused;
+}
+
++ (void)forgetRefusedWindow {
+  focusedWindowWasRefused = NO;
+}
+
+// macOS shows a dialog if the app is set to "Ask First", and nothing otherwise.
++ (void)askForAccessToApp:(NSRunningApplication *)app {
+  if (@available(macOS 27.3, *)) {
+    NSString *bundleId = [app bundleIdentifier];
+    if (bundleId != nil) isTrustedForTarget((__bridge CFStringRef)bundleId, YES);
+  }
+}
+
+// AXIsProcessTrusted can stay true after the user removed the permission. Creating an event tap can't.
++ (BOOL)canFilterEvents {
+  CFMachPortRef tap = CGEventTapCreate(kCGSessionEventTap, kCGTailAppendEventTap, kCGEventTapOptionDefault, 0, passEventThrough, NULL);
+  if (tap == NULL) return NO;
+  CFMachPortInvalidate(tap);
+  CFRelease(tap);
+  return YES;
 }
 
 // This wrapper OWNS its app/window AXUIElementRefs. -init keeps the +1 from the
@@ -68,6 +123,14 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
   self = [super init];
   if (self) {
     [AccessibilityWrapper createSystemWideElement];
+    [self setInited:NO];
+
+    // Even a failing request can make macOS ask for access. Only a hotkey may cause that, see askForAccessToApp:.
+    if ([AccessibilityWrapper isAppRefused:[[NSWorkspace sharedWorkspace] frontmostApplication]]) {
+      SlateLogger(@"ERROR: Not allowed to control the focused application");
+      focusedWindowWasRefused = YES;
+      return self;
+    }
 
     // Get App that has focus
     CFTypeRef _app = NULL;
@@ -83,10 +146,12 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
         [self setInited:YES];
       } else {
         [self setInited:NO];
+        if (isRefusal(windowErr)) focusedWindowWasRefused = YES;
         SlateLogger(@"ERROR: Could not fetch focused window (AXError %d)", windowErr);
       }
     } else {
       [self setInited:NO];
+      if (isRefusal(appErr)) focusedWindowWasRefused = YES;
       SlateLogger(@"ERROR: Could not fetch focused application (AXError %d)", appErr);
     }
   }
@@ -205,6 +270,7 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
 
 + (BOOL)focusApp:(NSRunningApplication *)app {
   SlateLogger(@"Focusing app: '%@'", [app localizedName]);
+  if ([AccessibilityWrapper isAppRefused:app]) return [app activateWithOptions:0];
   AXUIElementRef appRef = AXUIElementCreateApplication([app processIdentifier]);
   AXError err = AXUIElementSetAttributeValue(appRef, (CFStringRef)NSAccessibilityFrontmostAttribute, kCFBooleanTrue);
   if (appRef != NULL) CFRelease(appRef);
@@ -216,6 +282,7 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
 }
 
 + (BOOL)focusMainWindow:(NSRunningApplication *)app {
+  if ([AccessibilityWrapper isAppRefused:app]) return [AccessibilityWrapper focusApp:app];
   BOOL couldFocus = YES;
   CFTypeRef _window = NULL;
   pid_t focusPID = [app processIdentifier];
@@ -258,6 +325,8 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
 }
 
 + (CFArrayRef)windowsInApp:(AXUIElementRef)app {
+  pid_t pid = [AccessibilityWrapper processIdentifierOfUIElement:app];
+  if ([AccessibilityWrapper isAppRefused:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]) return nil;
   [AccessibilityWrapper createSystemWideElement];
 
   AXUIElementSetMessagingTimeout(app, APP_TIMEOUT);
@@ -277,6 +346,7 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
 }
 
 + (AXUIElementRef)focusedWindowInRunningApp:(NSRunningApplication *)app {
+  if ([AccessibilityWrapper isAppRefused:app]) return NULL;
   CFTypeRef _window = NULL;
   AXUIElementRef appRef = AXUIElementCreateApplication([app processIdentifier]);
   AXUIElementSetMessagingTimeout(appRef, APP_TIMEOUT);
@@ -327,7 +397,22 @@ static BOOL isTrustedForTarget(CFStringRef target) API_AVAILABLE(macos(27.3)) {
   return isMinimized || isHidden;
 }
 
+// The app whose normal window is in front at this point. Unlike an AX query, this doesn't contact the app.
++ (NSRunningApplication *)appUnderPoint:(NSPoint)point {
+  NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+  for (NSDictionary *window in windows) {  // front to back
+    if ([window[(__bridge NSString *)kCGWindowLayer] integerValue] != kCGNormalWindowLevel) continue;
+    CGRect bounds;
+    if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(__bridge NSString *)kCGWindowBounds], &bounds)) continue;
+    if (!CGRectContainsPoint(bounds, point)) continue;
+    return [NSRunningApplication runningApplicationWithProcessIdentifier:[window[(__bridge NSString *)kCGWindowOwnerPID] intValue]];
+  }
+  return nil;
+}
+
 + (AXUIElementRef)windowUnderPoint:(NSPoint)point {
+  // The query would go to the app under the point.
+  if ([AccessibilityWrapper accessWithPrompt:NO] != AccessibilityAccessAllApps && [AccessibilityWrapper isAppRefused:[AccessibilityWrapper appUnderPoint:point]]) return NULL;
   [AccessibilityWrapper createSystemWideElement];
   AXUIElementRef _element;
   if ((AXUIElementCopyElementAtPosition(systemWideElement, point.x, point.y, &_element) == kAXErrorSuccess) && _element) {

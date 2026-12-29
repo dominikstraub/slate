@@ -65,6 +65,8 @@
   BOOL success = NO;
   if (![aw inited]) aw = nil;
   success = [self doOperationWithAccessibilityWrapper:aw screenWrapper:sw];
+  // A function that checks for a missing window ends normally. Its parameter shows that it needed one.
+  if (aw == nil && [[function objectForKeyedSubscript:@"length"] toInt32] > 0) success = NO;
   SlateLogger(@"-----------------  End JS Operation  -----------------");
   return success;
 }

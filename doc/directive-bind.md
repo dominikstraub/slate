@@ -20,7 +20,7 @@ bind key:modal-key operation parameter+
 * Command: `cmd`
 * Shift: `shift`
 
-**Note:** If you bind `tab:cmd` or `tab:cmd,shift`, Slate will completely disable the default macOS Application switcher!
+**Note:** If you bind `tab:cmd` or `tab:cmd,shift`, Slate will completely disable the default macOS Application switcher! This only works if Slate may [control all apps](installation.md#permissions).
 
 **Note:** Bindings that are used by macOS spaces, expose, and mission control will override Slate bindings. Be sure to turn these bindings off if you want to use them in Slate.
 
@@ -442,7 +442,7 @@ Will bind the keystroke ctrl-1 to undo the last binding that was triggered. By d
 switch
 ```
 
-If you bind any binding to cmd-tab or cmd-shift-tab, Slate will completely disable the default macOS Application switcher!
+If you bind any binding to cmd-tab or cmd-shift-tab, Slate will completely disable the default macOS Application switcher! This only works if Slate may [control all apps](installation.md#permissions).
 
 Example:
 

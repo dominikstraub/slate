@@ -25,6 +25,7 @@
   NSMutableDictionary *appNameToApp;
   NSMutableArray *trackedWindows;
   NSMutableDictionary *pidToObserver;
+  NSMutableSet *refusedPids;
 }
 
 @property NSMutableArray *apps;
@@ -36,6 +37,7 @@
 + (BOOL)isAppSelectable:(NSRunningApplication *)app;
 + (NSRunningApplication *)focusedApp;
 
+- (void)updateRefusedApps;
 - (void)trackWindow:(AXUIElementRef)element;
 - (void)stopTrackingWindow:(AXUIElementRef)element;
 - (NSNumber *)hintNumberForWindow:(AXUIElementRef)element limit:(NSInteger)limit;

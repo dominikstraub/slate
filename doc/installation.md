@@ -2,7 +2,9 @@
 
 ## Permissions ##
 
-Slate needs permission to control the windows of other apps. On first launch it tells you what to do and opens the right pane in System Settings > Privacy & Security. The pane's name depends on the macOS version:
+Slate needs permission to control the windows of other apps. It uses it to read the title, position and size of windows, and to move, resize and focus them. If you bind cmd-tab or cmd-shift-tab, macOS also passes every key you press through Slate, which ignores all but Tab. macOS has no narrower permission for all apps, so its warning lists much more than that.
+
+On first launch, Slate tells you what to do and opens the right pane in System Settings > Privacy & Security. The pane's name depends on the macOS version:
 
 | macOS | Pane |
 |---|---|
@@ -14,17 +16,19 @@ On macOS 27.3 and later, macOS doesn't add Slate to the list by itself:
 
 1. Click **+** and choose Slate under **Recently Requested**. If it isn't there, click **Choose App…** and select it in your Applications folder. Sometimes macOS skips the menu and opens the file dialog right away; select Slate there.
 2. Click **Override System Protections**.
-3. Click **OK** on each item, then **Allow System & App Protection Override**, and confirm with your password or Touch ID.
+3. Click **OK** on each item (scroll down if needed), then **Allow System & App Protection Override**, and confirm with your password or Touch ID.
 
 Slate relaunches as soon as it has access. While Slate controls other apps, macOS shows an indicator in the menu bar and a Live Activity. You can turn off the Live Activity with the info button next to Slate in the list.
 
+If you remove the permission while Slate is running, its hotkeys stop working and the menu says so. Slate relaunches when it gets the permission back.
+
 ### Allowing only some apps ###
 
-You can click **Choose Apps** in step 2 instead, to let Slate control only some apps. Slate then works with these limits:
+You can click **Choose Apps** in step 2 instead, to let Slate control only some apps. That is enough if you only arrange the windows of a few apps with hotkeys, layouts or snapshots. Slate then works with these limits:
 
-- Window hotkeys only work in the apps you chose. In any other app they beep. Hotkeys bound to a JavaScript function still run it, with `null` as the window, and only beep if it uses the window without checking for `null`.
-- Hints, layouts, snapshots and directional `focus` skip the windows of all other apps, and [window events](https://github.com/dominikstraub/slate/wiki/Events#wiki-window-related) and `appOpened` don't fire for them. If you allow another app later, relaunch Slate to get its window events.
-- Bindings to cmd-tab and cmd-shift-tab don't work.
+- Window hotkeys only work in the apps you chose. In any other app they beep, and the second time Slate explains why. Hotkeys bound to a JavaScript function still run it, with `null` as the window, and only beep if the function has a parameter for the window.
+- Hints, layouts, snapshots and directional `focus` skip the windows of all other apps, and [window events](https://github.com/dominikstraub/slate/wiki/Events#wiki-window-related) don't fire for them. If you allow another app later, Slate notices it by itself.
+- Bindings to cmd-tab and cmd-shift-tab don't work, so the macOS application switcher stays.
 - New entries start as **Ask First**, which only gives Slate access until the next day. Set them to **Always**.
 
 To switch to full access later, remove Slate from the list and add it again with **Override System Protections**. Relaunch Slate if it doesn't relaunch by itself.
